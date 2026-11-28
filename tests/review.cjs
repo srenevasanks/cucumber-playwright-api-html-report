@@ -481,7 +481,7 @@ async function polishChecks(report, model) {
     const initial = await browser.newContext({ colorScheme: "light" });
     await initial.setOffline(true);
     await initial.addInitScript(() => {
-      localStorage.setItem("cucumber-playwright-report.theme", "dark");
+      localStorage.setItem("cucumber-playwright-api-html-report.theme", "dark");
       window.firstBodyTheme = null;
       new MutationObserver(() => {
         if (document.body && !window.firstBodyTheme)

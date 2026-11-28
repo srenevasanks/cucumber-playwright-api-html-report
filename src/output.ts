@@ -119,7 +119,7 @@ export function writeExecutionReport(
 export function reportConfiguration(
   base: Record<string, any>,
   argv = process.argv,
-  formatterSpecifier = "cucumber-playwright-html-report",
+  formatterSpecifier = "cucumber-playwright-api-html-report",
 ): Record<string, any> {
   let expression: string | null = null,
     source = "unavailable: effective CLI/configuration tags not supplied";

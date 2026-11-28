@@ -7,10 +7,12 @@
       http-equiv="Content-Security-Policy"
       content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; img-src data:; base-uri 'none'; form-action 'none'"
     />
-    <title>Cucumber + Playwright Report</title>
+    <title>Cucumber + Playwright API Report</title>
     <script>
       try {
-        const saved = localStorage.getItem("cucumber-playwright-report.theme");
+        const saved = localStorage.getItem(
+          "cucumber-playwright-api-html-report.theme",
+        );
         document.documentElement.classList.toggle(
           "dark",
           saved === "dark" ||
@@ -31,7 +33,7 @@
   <body>
     <header class="page-header">
       <h1 id="reportTitle"></h1>
-      <p class="report-subtitle">Cucumber + Playwright Execution Report</p>
+      <p class="report-subtitle">Cucumber Playwright API HTML Report</p>
       <p id="executedTags" class="context-meta"></p>
       <p id="run" class="timestamp"></p>
       <p id="project" class="context-meta"></p>

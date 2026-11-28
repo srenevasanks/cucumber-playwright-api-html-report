@@ -140,7 +140,9 @@ function transform(file: string, text: string): string {
       edits.push({
         start: s.getStart(sf),
         end: s.getEnd(),
-        value: JSON.stringify("cucumber-playwright-html-report/" + map[s.text]),
+        value: JSON.stringify(
+          "cucumber-playwright-api-html-report/" + map[s.text],
+        ),
       });
     ts.forEachChild(n, visit);
   }
@@ -345,12 +347,12 @@ async function setup(): Promise<void> {
   const wrapper = esm
     ? "import * as original from " +
       JSON.stringify(importPath) +
-      ';\nimport {configurationProfiles} from "cucumber-playwright-html-report/auto-config";\nexport default async () => configurationProfiles(original, ' +
+      ';\nimport {configurationProfiles} from "cucumber-playwright-api-html-report/auto-config";\nexport default async () => configurationProfiles(original, ' +
       setupOptions +
       ");\n"
     : "const original=require(" +
       JSON.stringify(importPath) +
-      ');\nconst {configurationProfiles}=require("cucumber-playwright-html-report/auto-config");\nmodule.exports={default:async () => configurationProfiles(original, ' +
+      ');\nconst {configurationProfiles}=require("cucumber-playwright-api-html-report/auto-config");\nmodule.exports={default:async () => configurationProfiles(original, ' +
       setupOptions +
       ")};\n";
   const defaultConfig = esm ? "export default {};\n" : "module.exports={};\n";
@@ -501,7 +503,7 @@ try {
   else if (args[0] === "rollback") await rollback();
   else {
     console.log(
-      "Usage: cucumber-playwright-html-report setup [--dry-run] [--yes] [--config file] [--diagnostic-errors] | rollback [--dry-run] [--yes]",
+      "Usage: cucumber-playwright-api-html-report setup [--dry-run] [--yes] [--config file] [--diagnostic-errors] | rollback [--dry-run] [--yes]",
     );
     if (args[0] && !["--help", "-h"].includes(args[0])) process.exitCode = 1;
   }

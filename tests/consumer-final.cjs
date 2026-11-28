@@ -21,7 +21,7 @@ const fs = require("fs"),
     );
   const installed = path.join(
       project,
-      "node_modules/cucumber-playwright-html-report",
+      "node_modules/cucumber-playwright-api-html-report",
     ),
     manifest = JSON.parse(
       fs.readFileSync("../../work/cucumber-testing/validation/pack.json"),

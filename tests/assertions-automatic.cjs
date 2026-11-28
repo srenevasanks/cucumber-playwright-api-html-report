@@ -11,7 +11,7 @@ const packageRoot = path.resolve(__dirname, ".."),
     ? path.resolve(process.argv[2])
     : path.join(
         packageRoot,
-        "cucumber-playwright-html-report-" +
+        "cucumber-playwright-api-html-report-" +
           JSON.parse(fs.readFileSync(path.join(packageRoot, "package.json")))
             .version +
           ".tgz",
@@ -295,7 +295,7 @@ function native(file) {
         await command(root, style + "-old-setup", process.execPath, [
           path.join(
             root,
-            "node_modules/cucumber-playwright-html-report/dist/cli.js",
+            "node_modules/cucumber-playwright-api-html-report/dist/cli.js",
           ),
           "setup",
           "--yes",
@@ -311,7 +311,7 @@ function native(file) {
       ]);
       const cli = path.join(
         root,
-        "node_modules/cucumber-playwright-html-report/dist/cli.js",
+        "node_modules/cucumber-playwright-api-html-report/dist/cli.js",
       );
       await command(root, style + "-setup", process.execPath, [
         cli,

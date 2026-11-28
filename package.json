@@ -1,7 +1,7 @@
 {
-  "name": "cucumber-playwright-html-report",
+  "name": "cucumber-playwright-api-html-report",
   "version": "1.0.0",
-  "description": "Offline Cucumber Messages reporting with Playwright API evidence",
+  "description": "Standalone Cucumber.js and Playwright API automation HTML reporter",
   "type": "module",
   "license": "MIT",
   "engines": {
@@ -126,6 +126,14 @@
     "verify:independent": "node scripts/verify-independent-package.cjs"
   },
   "bin": {
-    "cucumber-playwright-html-report": "dist/cli.js"
+    "cucumber-playwright-api-html-report": "dist/cli.js"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/srenevasanks/cucumber-playwright-api-html-report.git"
+  },
+  "homepage": "https://github.com/srenevasanks/cucumber-playwright-api-html-report#readme",
+  "bugs": {
+    "url": "https://github.com/srenevasanks/cucumber-playwright-api-html-report/issues"
   }
 }

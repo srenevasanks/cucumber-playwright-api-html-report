@@ -16,7 +16,10 @@ function option(name) {
 const tarball = option("--tarball"),
   work = option("--work"),
   acceptance = option("--acceptance");
-const consumer = path.join(work, "consumer"),
+const existingConsumer = args.includes("--consumer")
+  ? option("--consumer")
+  : undefined;
+const consumer = existingConsumer ?? path.join(work, "consumer"),
   evidence = path.join(work, "evidence");
 const npmCli = process.env.npm_execpath;
 assert(npmCli, "Run through npm run verify:independent");
@@ -65,7 +68,7 @@ const npm = (label, argv, options) =>
 const cli = (label, argv, options) =>
   npm(
     label,
-    ["exec", "--offline", "--", "cucumber-playwright-html-report", ...argv],
+    ["exec", "--offline", "--", "cucumber-playwright-api-html-report", ...argv],
     options,
   );
 function readReport(file) {
@@ -145,6 +148,8 @@ async function run(phase) {
   };
 }
 function verifyModel(m, native) {
+  assert.equal(m.title, "Cucumber + Playwright API Report");
+  assert.equal(m.schema, "cucumber-playwright-api-html-report");
   assert.deepEqual(m.summary.outcomes, { PASSED: 7 });
   assert.equal(m.features.length, 3);
   assert.equal(m.summary.calls, 20);
@@ -247,6 +252,15 @@ async function browserCheck(report, m, installed) {
       if (!/^(file:|data:)/.test(r.url())) requests.push(r.url());
     });
     await page.goto(pathToFileURL(report).href);
+    assert.equal(await page.title(), "Cucumber + Playwright API Report");
+    assert.equal(
+      await page.locator("#reportTitle").innerText(),
+      "Cucumber + Playwright API Report",
+    );
+    assert.equal(
+      await page.locator(".report-subtitle").innerText(),
+      "Cucumber Playwright API HTML Report",
+    );
     assert(
       (await page.locator("#scenarioTotal").innerText()).includes(
         "7 scenarios",
@@ -370,20 +384,34 @@ async function browserCheck(report, m, installed) {
     assert.equal(process.env.VERIFY_RUNNER_ENVIRONMENT, "github-hosted");
     assert.equal(process.env.VERIFY_RUNNER_OS, "macOS");
   }
-  assert(!fs.existsSync(consumer), "Verification requires a fresh consumer");
+  if (!existingConsumer)
+    assert(!fs.existsSync(consumer), "Verification requires a fresh consumer");
+  else
+    assert(
+      fs.existsSync(path.join(consumer, "package.json")),
+      "Existing consumer package.json is required",
+    );
   fs.mkdirSync(evidence, { recursive: true });
   fs.mkdirSync(acceptance, { recursive: true });
   assert.equal(
     fs.readdirSync(acceptance).filter((n) => n.endsWith(".html")).length,
     0,
   );
-  fs.cpSync(path.join(repo, "tests/fixtures/independent-api"), consumer, {
-    recursive: true,
-  });
-  assert(!fs.existsSync(path.join(consumer, "node_modules")));
+  if (!existingConsumer) {
+    fs.cpSync(path.join(repo, "tests/fixtures/independent-api"), consumer, {
+      recursive: true,
+    });
+    assert(!fs.existsSync(path.join(consumer, "node_modules")));
+  }
+  assert(
+    !fs.existsSync(
+      path.join(consumer, "node_modules/cucumber-playwright-api-html-report"),
+    ),
+    "Baseline must precede renamed reporter installation",
+  );
   assert(
     !JSON.parse(fs.readFileSync(path.join(consumer, "package.json")))
-      .devDependencies["cucumber-playwright-html-report"],
+      .devDependencies["cucumber-playwright-api-html-report"],
   );
   await npm("baseline-install", ["ci", "--no-audit", "--no-fund"]);
   await npm("baseline-build", ["run", "build"]);
@@ -399,7 +427,7 @@ async function browserCheck(report, m, installed) {
   ]);
   const installed = path.join(
     consumer,
-    "node_modules/cucumber-playwright-html-report",
+    "node_modules/cucumber-playwright-api-html-report",
   );
   assert(!fs.lstatSync(installed).isSymbolicLink());
   const packageVersion = JSON.parse(

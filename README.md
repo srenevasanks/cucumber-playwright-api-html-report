@@ -1,8 +1,8 @@
-# Cucumber + Playwright HTML Report
+# Cucumber Playwright API HTML Report
 
 A Cucumber-first, offline investigation report. Scenario outcomes come from Cucumber Messages, not HTTP status codes. Features, Rules, Background steps, outline example rows, hooks, retries and API evidence retain their own identities. A scenario can pass with HTTP 404 or fail after HTTP 200.
 
-**Version 1.0.0 — verified; not published to npm.** Source and verification workflow are hosted in the private [GitHub repository](https://github.com/srenevasanks/cucumber-playwright-html-report). Supported and tested: Cucumber.js **13.3.0**, Messages **34.2.1**, Playwright **1.65.1**, TypeScript **6.0.3**, Node **24.11.1**, Windows x64, Ubuntu 24.04 under WSL2 using native Linux Node, and genuine GitHub-hosted macOS arm64 (`macos-latest`, Darwin 25.6.0); Chrome/Chromium offline UI and native clipboard checks passed. Peer ranges are intentionally narrow. The implementation is ESM, with explicit CommonJS setup/runtime bridges on Node 24.11+. Both CommonJS and ESM Cucumber support files are tested. No native Playwright Test or playwright-bdd adapter is claimed.
+**Version 1.0.0 — verified; not published to npm.** Source and verification workflow are hosted in the private [GitHub repository](https://github.com/srenevasanks/cucumber-playwright-api-html-report). Supported and tested: Cucumber.js **13.3.0**, Messages **34.2.1**, Playwright **1.65.1**, TypeScript **6.0.3**, Node **24.11.1**, Windows x64, Ubuntu 24.04 under WSL2 using native Linux Node, and genuine GitHub-hosted macOS arm64 (`macos-latest`, Darwin 25.6.0); Chrome/Chromium offline UI and native clipboard checks passed. Peer ranges are intentionally narrow. The implementation is ESM, with explicit CommonJS setup/runtime bridges on Node 24.11+. Both CommonJS and ESM Cucumber support files are tested. No native Playwright Test or playwright-bdd adapter is claimed.
 
 ## Install the local package
 
@@ -11,8 +11,8 @@ A Cucumber-first, offline investigation report. Scenario outcomes come from Cucu
 Install the tarball in the existing automation project, then run:
 
 ```powershell
-npx cucumber-playwright-html-report setup --dry-run
-npx cucumber-playwright-html-report setup
+npx cucumber-playwright-api-html-report setup --dry-run
+npx cucumber-playwright-api-html-report setup
 npx cucumber-js --tags "@regression"
 ```
 
@@ -73,7 +73,7 @@ Body limits, sensitive-field redaction and conservative text-body policy remain
 in force. User-reviewed `formatOptions.apiReport` and CLI overrides can select
 existing safety options without adding test logging or helper calls.
 
-`npx cucumber-playwright-html-report rollback` previews restoration and asks
+`npx cucumber-playwright-api-html-report rollback` previews restoration and asks
 for approval; `rollback --yes` is its noninteractive equivalent. Backups live
 under `.cucumber-api-report/`; setup adds ignore rules for those backups and
 the generated original-config copy. POSIX backup files use restrictive modes;
@@ -110,7 +110,7 @@ Windows and Ubuntu 24.04 WSL2 (native Linux Node, Linux filesystem) installation
 ```powershell
 npm init -y
 npm pkg set type=module
-npm install -D @cucumber/cucumber@13.3.0 playwright@1.65.1 typescript@6.0.3 @types/node@24 "<absolute-path>/cucumber-playwright-html-report-1.0.0.tgz"
+npm install -D @cucumber/cucumber@13.3.0 playwright@1.65.1 typescript@6.0.3 @types/node@24 "<absolute-path>/cucumber-playwright-api-html-report-1.0.0.tgz"
 ```
 
 API-only projects do not need a browser download. Playwright is an optional peer for scenario-only reporting. In that case install Cucumber and the tarball, omit the capture helper, and keep your existing steps.
@@ -120,7 +120,7 @@ API-only projects do not need a browser download. Playwright is an optional peer
 Create `cucumber.mjs` (ESM configuration has a flat default export in this verified Cucumber version):
 
 ```js
-import { reportConfiguration } from "cucumber-playwright-html-report/output";
+import { reportConfiguration } from "cucumber-playwright-api-html-report/output";
 
 export default reportConfiguration({
   paths: ["features/*.feature"],
@@ -149,7 +149,7 @@ import { request, type APIRequestContext, type APIResponse } from "playwright";
 import {
   createCapture,
   type EvidenceRecorder,
-} from "cucumber-playwright-html-report/capture";
+} from "cucumber-playwright-api-html-report/capture";
 
 export class ApiWorld extends World {
   raw!: APIRequestContext;
@@ -183,7 +183,7 @@ Wrap your existing send callback instead of wrapping its context:
 
 ```ts
 import type { APIRequestContext } from "playwright";
-import type { EvidenceRecorder } from "cucumber-playwright-html-report/capture";
+import type { EvidenceRecorder } from "cucumber-playwright-api-html-report/capture";
 
 export class ApiClient {
   constructor(
@@ -341,7 +341,7 @@ Raw error messages remain omitted by default for privacy. The isolated mixed dia
 
 ## Theme behavior verified in Chrome
 
-The header's embedded SVG sun/moon button has an accessible next-action label, aria-pressed dark-state indication, fixed dimensions, hover contrast and visible keyboard focus. Mouse click, hover, Space and Enter were tested in both themes. The stable storage key is `cucumber-playwright-report.theme`. With no stored preference, the browser/OS color preference is used. Storage failures are caught; the button still works for the current page.
+The header's embedded SVG sun/moon button has an accessible next-action label, aria-pressed dark-state indication, fixed dimensions, hover contrast and visible keyboard focus. Mouse click, hover, Space and Enter were tested in both themes. The stable storage key is `cucumber-playwright-api-html-report.theme`. With no stored preference, the browser/OS color preference is used. Storage failures are caught; the button still works for the current page.
 
 Chrome 157 on this Windows machine retained dark on local-file refresh and across two different file URLs, then retained a light selection on refresh. Cross-file localStorage sharing for file:// is browser-dependent and **not guaranteed**. Two distinct reports served from one loopback HTTP origin retained dark across refresh/navigation and then shared a subsequent light choice. A storage-denied test defaulted to OS dark and switched successfully. The reports remain fully offline-capable: no icon library, CDN, fetch or server is required. Actual browser evidence, screenshots and results are in `../../work/cucumber-testing/mixed-review/`.
 
@@ -375,4 +375,4 @@ Formatter registration alone reports actual Cucumber features, steps, hooks, sta
 
 ## Reproduce the private macOS verification
 
-Run the `macOS verification` workflow manually from [Actions](https://github.com/srenevasanks/cucumber-playwright-html-report/actions/workflows/macos-verification.yml). It uses macos-latest and Node24.11.1, installs browser runtimes, runs the reporter tests, packs the real npm artifact and verifies the pristine fixture under `tests/fixtures/independent-api`. The fixture first passes without the reporter; only its setup tool applies approved instrumentation. It validates exact7/20/24 totals, native ownership, privacy, offline UI, clipboard, idempotence and exact source rollback. A final acceptance execution follows rollback verification. Only its one HTML and verification metadata are uploaded in the private macos-acceptance artifact; the exact tested tarball is uploaded separately. No npm publication or automatic repository visibility change is part of this workflow.
+Run the `macOS verification` workflow manually from [Actions](https://github.com/srenevasanks/cucumber-playwright-api-html-report/actions/workflows/macos-verification.yml). It uses macos-latest and Node24.11.1, installs browser runtimes, runs the reporter tests, packs the real npm artifact and verifies the pristine fixture under `tests/fixtures/independent-api`. The fixture first passes without the reporter; only its setup tool applies approved instrumentation. It validates exact7/20/24 totals, native ownership, privacy, offline UI, clipboard, idempotence and exact source rollback. A final acceptance execution follows rollback verification. Only its one HTML and verification metadata are uploaded in the private macos-acceptance artifact; the exact tested tarball is uploaded separately. No npm publication or automatic repository visibility change is part of this workflow.

@@ -315,7 +315,11 @@ async function main() {
     },
   });
   assert(partial.finish().warnings.length >= 3);
-  assert(renderReport(partial.finish()).includes("cucumber-playwright-report"));
+  assert(
+    renderReport(partial.finish()).includes(
+      "cucumber-playwright-api-html-report",
+    ),
+  );
   // Diagnostic sink failures preserve exact response/error/assertion behavior.
   const originalError = new Error("original");
   let sends = 0;

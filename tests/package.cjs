@@ -14,7 +14,7 @@ const fs = require("node:fs"),
     source = path.resolve(__dirname, ".."),
     installed = path.join(
       root,
-      "cucumber-consumer/node_modules/cucumber-playwright-html-report",
+      "cucumber-consumer/node_modules/cucumber-playwright-api-html-report",
     );
   assert.equal(fs.realpathSync(installed), installed);
   assert(!fs.lstatSync(installed).isSymbolicLink());

@@ -1156,7 +1156,7 @@ $("details").addEventListener("close", () => {
   returnFocus?.focus({ preventScroll: true });
   window.scrollTo(0, returnScroll);
 });
-const themeKey = "cucumber-playwright-report.theme";
+const themeKey = "cucumber-playwright-api-html-report.theme";
 function applyTheme(dark) {
   document.documentElement.classList.toggle("dark", dark);
   document.body.classList.toggle("dark", dark);

@@ -5,7 +5,7 @@ import { reportConfiguration } from "./output.js";
 import { writeAutomaticOptions } from "./auto-options.js";
 const require = createRequire(import.meta.url),
   bootstrap = require
-    .resolve("cucumber-playwright-html-report/bootstrap")
+    .resolve("cucumber-playwright-api-html-report/bootstrap")
     .replaceAll("\\", "/");
 function nativeConfiguration() {
   const lib = path.dirname(require.resolve("@cucumber/cucumber"));

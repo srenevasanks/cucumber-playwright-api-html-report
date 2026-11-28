@@ -110,7 +110,7 @@ export interface Feature {
   outcomes: Record<string, number>;
 }
 export interface ExecutionModel {
-  schema: "cucumber-playwright-report";
+  schema: "cucumber-playwright-api-html-report";
   version: 1;
   adapter: "cucumber";
   title: string;
@@ -193,7 +193,7 @@ export class MessageCollector {
     const h = id ? this.hooks.get(id) : undefined;
     const uri = h?.sourceReference?.uri?.replaceAll("\\", "/") ?? "";
     return (
-      /(?:^|\/)node_modules\/cucumber-playwright-html-report\/dist\/auto-bootstrap\.js$/.test(
+      /(?:^|\/)node_modules\/cucumber-playwright-api-html-report\/dist\/auto-bootstrap\.js$/.test(
         uri,
       ) &&
       ((h?.type === "BEFORE_TEST_CASE" &&
@@ -1006,10 +1006,10 @@ export class MessageCollector {
     if (omitted)
       warning.push(omitted + " HTTP evidence records omitted by report cap");
     return {
-      schema: "cucumber-playwright-report",
+      schema: "cucumber-playwright-api-html-report",
       version: 1,
       adapter: "cucumber",
-      title: text(o.title ?? "Cucumber + Playwright Execution Report"),
+      title: text(o.title ?? "Cucumber + Playwright API Report"),
       project: text(o.project ?? ""),
       environment: text(o.environment ?? ""),
       generated: new Date().toISOString(),

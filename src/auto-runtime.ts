@@ -2,7 +2,9 @@ import type { APIRequest, APIRequestContext } from "playwright";
 import { world as currentWorld } from "@cucumber/cucumber";
 import { createCapture, type EvidenceRecorder } from "./capture.js";
 import type { CaptureOptions } from "./safety.js";
-const stateKey = Symbol.for("cucumber-playwright-html-report.capture-state.v1");
+const stateKey = Symbol.for(
+  "cucumber-playwright-api-html-report.capture-state.v1",
+);
 type State = { recorder: EvidenceRecorder; active: boolean };
 let warned = false;
 function warn(): void {
@@ -21,7 +23,7 @@ export function beginScenario(
   options: CaptureOptions,
 ): void {
   const supplied = (world as any)[
-    Symbol.for("cucumber-playwright-html-report.world-sink.v1")
+    Symbol.for("cucumber-playwright-api-html-report.world-sink.v1")
   ];
   const attach = supplied?.attach ?? world.attach?.bind(world);
   if (typeof attach !== "function")

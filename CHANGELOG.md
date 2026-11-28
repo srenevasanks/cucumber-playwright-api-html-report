@@ -24,3 +24,10 @@
 - Preserved ordinary JSON/header/query values while protecting credential fields and sensitive assertion operands.
 - Removed positively identified package lifecycle hooks from the visible hierarchy/counts; genuine hook outcomes remain authoritative.
 - Added isolated baseline-first CommonJS/ESM passing/failing/retry/parallel/security verification. Approved report design unchanged.
+
+## 1.0.0 — API-specific identity migration
+
+- Renamed the same private GitHub repository and npm/CLI identity from `cucumber-playwright-html-report` to `cucumber-playwright-api-html-report`; history, branches and verification workflow remain intact.
+- Product: Cucumber Playwright API HTML Report. HTML title: Cucumber + Playwright API Report.
+- Updated generated setup imports, formatter/bootstrap/assertion references, adapters, metadata, examples and tests. Approval, idempotence and exact rollback are unchanged.
+- Updated only report branding and identity/storage keys; the approved layout, styles and investigation interactions are preserved. Nothing published to npm.

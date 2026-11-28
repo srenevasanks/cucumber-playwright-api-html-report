@@ -20,7 +20,7 @@ const formatter: FormatterPlugin<ReportOptions> = {
             new Date(model.run.started ?? model.generated),
           );
           model.execution = identity;
-          model.title = identity.name;
+          model.title = options.title ?? "Cucumber + Playwright API Report";
           writeExecutionReport(
             options.outputDirectory,
             identity,

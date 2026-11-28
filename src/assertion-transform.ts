@@ -2,7 +2,7 @@ import ts from "typescript";
 /** Instrument only statically identified assertion bindings; never select a latest request. */
 export function transformAssertions(file: string, text: string): string {
   if (
-    /from\s*["']cucumber-playwright-html-report\/assertions["']|require\(["']cucumber-playwright-html-report\/assertions["']\)/.test(
+    /from\s*["']cucumber-playwright-api-html-report\/assertions["']|require\(["']cucumber-playwright-api-html-report\/assertions["']\)/.test(
       text,
     )
   )
@@ -20,7 +20,7 @@ export function transformAssertions(file: string, text: string): string {
     if (
       [
         "@playwright/test",
-        "cucumber-playwright-html-report/playwright-test",
+        "cucumber-playwright-api-html-report/playwright-test",
       ].includes(module) &&
       imported === "expect"
     )
@@ -284,8 +284,8 @@ export function transformAssertions(file: string, text: string): string {
     /\.(?:cjs|cts)$/.test(file) ||
     (!/^\s*(?:import|export)\b/m.test(text) && /\brequire\s*\(/.test(text));
   const prelude = cjs
-    ? `const ${alias}${/\.[cm]?ts$/.test(file) ? ': typeof import("cucumber-playwright-html-report/assertions")' : ""}=require("cucumber-playwright-html-report/assertions");\n`
-    : `import * as ${alias} from "cucumber-playwright-html-report/assertions";\n`;
+    ? `const ${alias}${/\.[cm]?ts$/.test(file) ? ': typeof import("cucumber-playwright-api-html-report/assertions")' : ""}=require("cucumber-playwright-api-html-report/assertions");\n`
+    : `import * as ${alias} from "cucumber-playwright-api-html-report/assertions";\n`;
   const shebang = text.startsWith("#!") ? text.indexOf("\n") + 1 : 0;
   return text.slice(0, shebang) + prelude + text.slice(shebang);
 }

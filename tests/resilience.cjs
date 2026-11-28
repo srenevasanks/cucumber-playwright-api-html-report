@@ -15,7 +15,7 @@ const fs = require("node:fs"),
     const c = new MessageCollector();
     envelopes.forEach((e) => c.consume(e));
     const d = c.finish();
-    assert(renderReport(d).includes("cucumber-playwright-report"));
+    assert(renderReport(d).includes("cucumber-playwright-api-html-report"));
     return d;
   }
   const noPickles = replay(lines.filter((e) => !e.pickle));
