@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.0.0 — 2026-11-28 (verified, not published to npm)
+
+- Completed real Windows, native Ubuntu WSL2 and GitHub-hosted macOS arm64 verification.
+- Added a private manual macos-latest workflow that builds/tests, packs and installs the actual npm tarball into the pristine independent fixture.
+- Verified 7/7 scenarios, 20 real calls, 24 real assertions, request/step ownership, redaction, native cURL clipboard and offline HTML.
+- Verified approval, backups, setup idempotence and byte-for-byte source rollback; intentional failure/retry/parallel checks run separately.
+- Preserved the approved report design and retained one final acceptance HTML as a private Actions artifact.
+- Source repository remains private; no npm publication occurred.
+
 ## 0.1.0 — local preview, 2026-11-21
 
 - Added a Cucumber 13.3 formatter plugin and Messages 34.2.1 normalizer.
@@ -15,10 +24,3 @@
 - Preserved ordinary JSON/header/query values while protecting credential fields and sensitive assertion operands.
 - Removed positively identified package lifecycle hooks from the visible hierarchy/counts; genuine hook outcomes remain authoritative.
 - Added isolated baseline-first CommonJS/ESM passing/failing/retry/parallel/security verification. Approved report design unchanged.
-
-## 1.0.0 — planned, NOT RELEASED (2026-11-28 verification)
-
-- Release status BLOCKED: macOS execution/setup/rollback is NOT VERIFIED; preview version remains 0.1.0. Nothing published.
-- Verified fresh TypeScript ESM custom-World and JavaScript CommonJS service-client baselines, packed installation, actual requests/assertions, tag selections, approval/backups/idempotence and exact rollback on Windows and native Ubuntu WSL2.
-- Fixed a confirmed assertion credential-alias leak using bounded scenario-local observations of sensitive JSON fields. Original API execution and assertion behavior remain unchanged.
-- Preserved the approved offline report design exactly. Final review contains one consolidated execution report.

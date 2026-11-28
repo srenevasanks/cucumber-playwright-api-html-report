@@ -2,7 +2,7 @@
 
 A Cucumber-first, offline investigation report. Scenario outcomes come from Cucumber Messages, not HTTP status codes. Features, Rules, Background steps, outline example rows, hooks, retries and API evidence retain their own identities. A scenario can pass with HTTP 404 or fail after HTTP 200.
 
-**Local preview, version 0.1.0. Nothing has been published.** Version 1.0.0 release verification is **BLOCKED** pending real macOS verification; the version has not been finalized. The working package name is provisional. Supported and tested: Cucumber.js **13.3.0**, Messages **34.2.1**, Playwright **1.65.1**, TypeScript **6.0.3**, Node **24.11.1**, Windows x64 and Ubuntu 24.04 under WSL2 using native Linux Node; Windows Chrome **157/158**. Peer ranges are intentionally narrow. The implementation is ESM, with explicit CommonJS setup/runtime bridges on Node 24.11+. Both CommonJS and ESM Cucumber support files are tested. No native Playwright Test or playwright-bdd adapter is claimed.
+**Version 1.0.0 — verified; not published to npm.** Source and verification workflow are hosted in the private [GitHub repository](https://github.com/srenevasanks/cucumber-playwright-html-report). Supported and tested: Cucumber.js **13.3.0**, Messages **34.2.1**, Playwright **1.65.1**, TypeScript **6.0.3**, Node **24.11.1**, Windows x64, Ubuntu 24.04 under WSL2 using native Linux Node, and genuine GitHub-hosted macOS arm64 (`macos-latest`, Darwin 25.6.0); Chrome/Chromium offline UI and native clipboard checks passed. Peer ranges are intentionally narrow. The implementation is ESM, with explicit CommonJS setup/runtime bridges on Node 24.11+. Both CommonJS and ESM Cucumber support files are tested. No native Playwright Test or playwright-bdd adapter is claimed.
 
 ## Install the local package
 
@@ -103,14 +103,14 @@ supported. Setup fails closed when it cannot find supported imports. Run setup
 in the automation package root; symlinked and nested independent packages are
 not rewritten.
 
-Windows and Ubuntu 24.04 WSL2 (native Linux Node, Linux filesystem) installation, setup, API execution, HTML generation, idempotence and exact source rollback have been verified. macOS is **NOT VERIFIED** because no real environment is available. WSL2 does not establish compatibility with every Linux distribution. Offline Chrome UI/clipboard checks were performed on Windows. No universal interception or cross-platform-success claim is made.
+Windows and Ubuntu 24.04 WSL2 (native Linux Node, Linux filesystem) installation, setup, API execution, HTML generation, idempotence and exact source rollback have been verified. macOS arm64 installation, build/tests, actual tarball installation, seven-scenario execution, 20 API calls, 24 assertions, redaction, native cURL clipboard checks, idempotence and exact rollback passed on a genuine GitHub-hosted macos-latest runner. The repeatable workflow is `.github/workflows/macos-verification.yml` and can be run manually from Actions. WSL2 does not establish compatibility with every Linux distribution. Offline Chrome/Chromium UI and native clipboard checks passed on Windows and macOS. No universal interception or cross-platform-success claim is made.
 
 ### Local installation
 
 ```powershell
 npm init -y
 npm pkg set type=module
-npm install -D @cucumber/cucumber@13.3.0 playwright@1.65.1 typescript@6.0.3 @types/node@24 "<absolute-path>/cucumber-playwright-html-report-0.1.0.tgz"
+npm install -D @cucumber/cucumber@13.3.0 playwright@1.65.1 typescript@6.0.3 @types/node@24 "<absolute-path>/cucumber-playwright-html-report-1.0.0.tgz"
 ```
 
 API-only projects do not need a browser download. Playwright is an optional peer for scenario-only reporting. In that case install Cucumber and the tarball, omit the capture helper, and keep your existing steps.
@@ -312,7 +312,7 @@ npm pack
 
 ## Release checklist
 
-Review package name/ownership later; do not reserve or publish this provisional name now. Verify the compatibility matrix before widening peer ranges. Run all development checks, compare real reports, inspect `npm pack --dry-run`, install the actual tarball in a clean ESM Cucumber consumer, verify declarations and optional-peer behavior, audit dependencies, review privacy defaults/docs/license, and arrange npm credentials/2FA/provenance only for a separately authorized future release. Publication requires explicit user approval.
+The GitHub repository remains private. npm publication and name ownership still require a separately approved release; no npm publication has been performed. Verify the compatibility matrix before widening peer ranges. Run all development checks, compare real reports, inspect `npm pack --dry-run`, install the actual tarball in a clean ESM Cucumber consumer, verify declarations and optional-peer behavior, audit dependencies, review privacy defaults/docs/license, and arrange npm credentials/2FA/provenance only for a separately authorized future release. Publication requires explicit user approval.
 
 ## References reviewed
 
@@ -372,3 +372,7 @@ The Scenarios tab lists scenario headers immediately, with feature names as cont
 cURL redirect flags come from the captured effective `maxRedirects`: disabled means no --location; enabled includes the captured limit. Redaction warnings inspect only exported URL/headers/body, not unused internal metadata. For followed POSTs with nonempty payloads cURL uses its native POST/body behavior; complex 303 method changes for explicit methods or empty POSTs are flagged as a limitation instead of claiming exact wire reproduction. Empty request entity handling, content types and shell quoting are tested separately. Implicit cookies, challenge authentication and transport-generated headers are not automatically observed by this wrapper.
 
 Formatter registration alone reports actual Cucumber features, steps, hooks, statuses, retries and native failure messages without changing step definitions. Cucumber Messages do not expose arbitrary assertion objects or APIRequestContext traffic. Formatter-only use still needs explicit API integration. The recommended setup command now applies that integration automatically through the public adapters and bootstrap described above; the lower-level API factory/World helper remains available for explicit integrations. No unsupported Playwright interception is used. Automatic setup captures supported Node assert equality calls and Playwright expect equality matchers through generated wrappers. The lower-level `recorder.check(response, details, assertion)` remains available for other explicitly integrated assertion types. Enable `diagnosticErrorMessages` only for reviewed data to display sanitized native messages; the conservative default omits raw error details. No automatic latest-request association or arbitrary expected/actual extraction is claimed.
+
+## Reproduce the private macOS verification
+
+Run the `macOS verification` workflow manually from [Actions](https://github.com/srenevasanks/cucumber-playwright-html-report/actions/workflows/macos-verification.yml). It uses macos-latest and Node24.11.1, installs browser runtimes, runs the reporter tests, packs the real npm artifact and verifies the pristine fixture under `tests/fixtures/independent-api`. The fixture first passes without the reporter; only its setup tool applies approved instrumentation. It validates exact7/20/24 totals, native ownership, privacy, offline UI, clipboard, idempotence and exact source rollback. A final acceptance execution follows rollback verification. Only its one HTML and verification metadata are uploaded in the private macos-acceptance artifact; the exact tested tarball is uploaded separately. No npm publication or automatic repository visibility change is part of this workflow.

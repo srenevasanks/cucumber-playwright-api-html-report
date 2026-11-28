@@ -1,6 +1,6 @@
 {
   "name": "cucumber-playwright-html-report",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "Offline Cucumber Messages reporting with Playwright API evidence",
   "type": "module",
   "license": "MIT",
