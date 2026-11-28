@@ -2,39 +2,34 @@
 
 A Cucumber-first, offline investigation report. Scenario outcomes come from Cucumber Messages, not HTTP status codes. Features, Rules, Background steps, outline example rows, hooks, retries and API evidence retain their own identities. A scenario can pass with HTTP 404 or fail after HTTP 200.
 
-**Version 1.0.0 — verified; not published to npm.** Source and verification workflow are hosted in the private [GitHub repository](https://github.com/srenevasanks/cucumber-playwright-api-html-report). Supported and tested: Cucumber.js **13.3.0**, Messages **34.2.1**, Playwright **1.65.1**, TypeScript **6.0.3**, Node **24.11.1**, Windows x64, Ubuntu 24.04 under WSL2 using native Linux Node, and genuine GitHub-hosted macOS arm64 (`macos-latest`, Darwin 25.6.0); Chrome/Chromium offline UI and native clipboard checks passed. Peer ranges are intentionally narrow. The implementation is ESM, with explicit CommonJS setup/runtime bridges on Node 24.11+. Both CommonJS and ESM Cucumber support files are tested. No native Playwright Test or playwright-bdd adapter is claimed.
+**Published on [npm](https://www.npmjs.com/package/cucumber-playwright-api-html-report).** Source, release notes and verification workflows are hosted in the public [GitHub repository](https://github.com/srenevasanks/cucumber-playwright-api-html-report). Supported and tested: Cucumber.js **13.3.0**, Messages **34.2.1**, Playwright **1.65.1**, TypeScript **6.0.3**, Node **24.11.1**, Windows x64, Ubuntu 24.04 under WSL2 using native Linux Node, and genuine GitHub-hosted macOS arm64 (`macos-latest`, Darwin 25.6.0); Chrome/Chromium offline UI and native clipboard checks passed. Peer ranges are intentionally narrow. The implementation is ESM, with explicit CommonJS setup/runtime bridges on Node 24.11+. Both CommonJS and ESM Cucumber support files are tested. No native Playwright Test or playwright-bdd adapter is claimed.
 
-## Install after npm publication
+## Quick start: install from npm
 
-Once the npm 1.0.0 release is visible in the public registry:
+This package is for **Cucumber.js + Playwright API automation** projects using the documented Node.js, Cucumber.js and Playwright versions. It supports supported JavaScript and TypeScript framework structures; see the compatibility boundaries below.
 
 ```bash
-npm install --save-dev cucumber-playwright-api-html-report@1.0.0
+npm install --save-dev cucumber-playwright-api-html-report
 npx cucumber-playwright-api-html-report setup --dry-run
 npx cucumber-playwright-api-html-report setup
 npx cucumber-js --tags "@regression"
 ```
 
-The setup command previews and, with approval, applies its reversible integration. One Cucumber execution produces one consolidated offline HTML report. The current npm package name has a narrowly tested Node/Cucumber/Playwright compatibility range; check the exact supported versions above before installing.
+The dry run previews the integration. Run setup to review and approve reversible changes to existing framework configuration/imports automatically; **no manual edits to feature files, steps, hooks, assertions or API clients are required**. Installing the package itself does not rewrite your framework. Run `npx cucumber-playwright-api-html-report rollback` to preview a safe restoration.
 
-## Maintainer release checklist (not yet published)
+**One Cucumber execution creates one self-contained HTML report** in `reports/`. Different executions can have separate timestamped historical reports; scenarios, steps, hooks, API requests/responses and available assertion evidence from the same execution belong in the same report.
 
-These are future gated release steps, not authorization to publish or change visibility. The repository remains private.
+The published package page is [cucumber-playwright-api-html-report](https://www.npmjs.com/package/cucumber-playwright-api-html-report). The repository is [public on GitHub](https://github.com/srenevasanks/cucumber-playwright-api-html-report). The setup supports the exact tested versions and patterns described below; it does not claim every Playwright or assertion variant.
 
-- Verify the private macOS GitHub Actions acceptance run, as well as Windows/Linux checks.
-- Make the GitHub repository **public** through repository Settings → General → Danger Zone → Change repository visibility (only after reviewing the contents for secrets).
-- Confirm the npm package name is available and the intended npm account has publishing rights. Set up npm publish authentication through a trusted publisher or an appropriately protected `NPM_TOKEN` secret, following npm's current account security requirements.
-- Review the `npm-publish` GitHub Actions environment and require maintainer approval before publishing. A first publication requires appropriate npm ownership/authentication.
-- Manually trigger **Publish npm 1.0.0** on `main` and type `PUBLISH-1.0.0`. This is an irreversible public npm publication; the workflow refuses to publish while the source repository is private.
-- Confirm the GitHub Actions run passed, then verify `npm view cucumber-playwright-api-html-report@1.0.0 version` and install the released version into a fresh independent Cucumber/Playwright project. Verify one HTML report with actual API evidence.
+## Maintaining and publishing future versions
 
-The release workflow is deliberately manual and publication has not yet been triggered.
+The public npm package is already published. Maintainers should update `package.json` and `package-lock.json` together, validate the full suite, and publish a **new** semver version; previously published npm versions cannot be republished. GitHub Actions publishing uses the protected `npm-publish` environment and an explicit approval/authorization. After publication, use the separate npm verification workflow for a fresh install. Replace any temporary 2FA-bypass publishing token with npm Trusted Publishing when available, and revoke unused tokens.
 
-## Install the local package
+## Install from a local tarball (development only)
 
 ### Automatic setup (recommended)
 
-Install the tarball in the existing automation project, then run:
+For offline development and tarball verification, install the locally packed artifact in an existing project before running:
 
 ```powershell
 npx cucumber-playwright-api-html-report setup --dry-run
@@ -338,7 +333,7 @@ npm pack
 
 ## Release checklist
 
-The GitHub repository remains private. npm publication and name ownership still require a separately approved release; no npm publication has been performed. Verify the compatibility matrix before widening peer ranges. Run all development checks, compare real reports, inspect `npm pack --dry-run`, install the actual tarball in a clean ESM Cucumber consumer, verify declarations and optional-peer behavior, audit dependencies, review privacy defaults/docs/license, and arrange npm credentials/2FA/provenance only for a separately authorized future release. Publication requires explicit user approval.
+The repository and npm package are public. Before **each new version**, verify the compatibility matrix, run the full development checks, compare the real reports, inspect `npm pack --dry-run`, install the tarball in an independent consumer, check exports and optional peer dependencies, audit dependencies and privacy defaults, then authorize npm publication separately. Publishing a new version is irreversible; keep release credentials in the protected GitHub environment.
 
 ## References reviewed
 
@@ -399,6 +394,6 @@ cURL redirect flags come from the captured effective `maxRedirects`: disabled me
 
 Formatter registration alone reports actual Cucumber features, steps, hooks, statuses, retries and native failure messages without changing step definitions. Cucumber Messages do not expose arbitrary assertion objects or APIRequestContext traffic. Formatter-only use still needs explicit API integration. The recommended setup command now applies that integration automatically through the public adapters and bootstrap described above; the lower-level API factory/World helper remains available for explicit integrations. No unsupported Playwright interception is used. Automatic setup captures supported Node assert equality calls and Playwright expect equality matchers through generated wrappers. The lower-level `recorder.check(response, details, assertion)` remains available for other explicitly integrated assertion types. Enable `diagnosticErrorMessages` only for reviewed data to display sanitized native messages; the conservative default omits raw error details. No automatic latest-request association or arbitrary expected/actual extraction is claimed.
 
-## Reproduce the private macOS verification
+## Reproduce macOS verification
 
-Run the `macOS verification` workflow manually from [Actions](https://github.com/srenevasanks/cucumber-playwright-api-html-report/actions/workflows/macos-verification.yml). It uses macos-latest and Node24.11.1, installs browser runtimes, runs the reporter tests, packs the real npm artifact and verifies the pristine fixture under `tests/fixtures/independent-api`. The fixture first passes without the reporter; only its setup tool applies approved instrumentation. It validates exact7/20/24 totals, native ownership, privacy, offline UI, clipboard, idempotence and exact source rollback. A final acceptance execution follows rollback verification. Only its one HTML and verification metadata are uploaded in the private macos-acceptance artifact; the exact tested tarball is uploaded separately. No npm publication or automatic repository visibility change is part of this workflow.
+Run the `macOS verification` workflow manually from [Actions](https://github.com/srenevasanks/cucumber-playwright-api-html-report/actions/workflows/macos-verification.yml). It uses macos-latest and Node24.11.1, installs browser runtimes, runs the reporter tests, packs the real npm artifact and verifies the pristine fixture under `tests/fixtures/independent-api`. The fixture first passes without the reporter; only its setup tool applies approved instrumentation. It validates exact7/20/24 totals, native ownership, privacy, offline UI, clipboard, idempotence and exact source rollback. A final acceptance execution follows rollback verification. Only the single acceptance HTML and its verification metadata are uploaded in the macos-acceptance Actions artifact; the tested tarball is uploaded separately. This workflow performs verification only; it does not publish a package.
