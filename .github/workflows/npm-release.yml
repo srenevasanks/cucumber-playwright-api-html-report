@@ -36,9 +36,12 @@ jobs:
         run: |
           node -e 'const p=require("./package.json");if(p.name!=="cucumber-playwright-api-html-report"||p.version!=="1.0.0")process.exit(1)'
           npm ci
+      - name: Install browser runtimes for regression examples
+        run: npm exec -- playwright install chromium chrome
       - name: Revalidate release
         run: |
           npm run build
+          npm run build:examples
           npm run typecheck
           npm run lint
           npm run format:check
