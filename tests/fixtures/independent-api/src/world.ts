@@ -1,0 +1,1 @@
+import{World,setWorldConstructor}from'@cucumber/cucumber';import type{APIRequestContext,APIResponse}from'playwright';export class InventoryWorld extends World{api!:APIRequestContext;response!:APIResponse;recordId?:string;access?:string;}setWorldConstructor(InventoryWorld);

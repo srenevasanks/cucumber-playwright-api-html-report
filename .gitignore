@@ -1,0 +1,20 @@
+node_modules/
+dist/
+examples-build/
+*.tgz
+
+# Private machine data and generated execution evidence
+.env
+.env.*
+.npmrc
+reports/
+report-history/
+.cucumber-api-report/
+compiled/
+coverage/
+playwright-report/
+test-results/
+*.ndjson
+*.log
+*.zip
+.DS_Store

@@ -1,0 +1,227 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; img-src data:; base-uri 'none'; form-action 'none'"
+    />
+    <title>Cucumber + Playwright Report</title>
+    <script>
+      try {
+        const saved = localStorage.getItem("cucumber-playwright-report.theme");
+        document.documentElement.classList.toggle(
+          "dark",
+          saved === "dark" ||
+            (saved !== "light" &&
+              matchMedia("(prefers-color-scheme: dark)").matches),
+        );
+      } catch {
+        document.documentElement.classList.toggle(
+          "dark",
+          matchMedia("(prefers-color-scheme: dark)").matches,
+        );
+      }
+    </script>
+    <style>
+      /*VIEW_CSS*/
+    </style>
+  </head>
+  <body>
+    <header class="page-header">
+      <h1 id="reportTitle"></h1>
+      <p class="report-subtitle">Cucumber + Playwright Execution Report</p>
+      <p id="executedTags" class="context-meta"></p>
+      <p id="run" class="timestamp"></p>
+      <p id="project" class="context-meta"></p>
+      <button
+        id="theme"
+        class="theme"
+        type="button"
+        aria-pressed="false"
+        aria-label="Toggle light and dark theme"
+      >
+        <svg class="sun" viewBox="0 0 24 24" aria-hidden="true">
+          <circle cx="12" cy="12" r="4" />
+          <path
+            d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"
+          /></svg
+        ><svg class="moon" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M20.5 13A8.5 8.5 0 0 1 11 3.5 8.5 8.5 0 1 0 20.5 13Z" />
+        </svg>
+      </button>
+    </header>
+    <main>
+      <nav
+        id="navigation"
+        class="tabs primary"
+        role="tablist"
+        aria-label="Report sections"
+      >
+        <button id="dashboardNav" role="tab" aria-selected="true">
+          Dashboard</button
+        ><button
+          id="featuresNav"
+          role="tab"
+          aria-selected="false"
+          tabindex="-1"
+        >
+          Features</button
+        ><button
+          id="scenariosNav"
+          role="tab"
+          aria-selected="false"
+          tabindex="-1"
+        >
+          Scenarios</button
+        ><button id="failedNav" role="tab" aria-selected="false" tabindex="-1">
+          Failed
+        </button>
+      </nav>
+      <section id="dashboardView">
+        <h2 class="execution-status">
+          Execution Status – <span id="runStatus"></span>
+        </h2>
+        <div class="summary-grid">
+          <article class="summary-card">
+            <h2>Scenario Pass Ratio</h2>
+            <div id="ratio" class="donut" role="img">
+              <div class="donut-center">
+                <strong id="percent"></strong><small>final scenario pass</small>
+              </div>
+            </div>
+            <div id="legend" class="legend"></div>
+            <p id="scenarioTotal" class="test-total"></p>
+          </article>
+          <article class="summary-card">
+            <h2>Execution Metrics</h2>
+            <table class="metrics">
+              <tbody id="metrics"></tbody>
+            </table>
+            <p class="metric-note">
+              Gherkin steps and hook results include all attempts.<br />Scenario
+              duration is summed step/hook duration; run time is wall time.
+            </p>
+          </article>
+          <article class="summary-card">
+            <h2>HTTP Status Codes</h2>
+            <div class="status-scroll">
+              <table class="status-table">
+                <thead>
+                  <tr>
+                    <th>HTTP code</th>
+                    <th>Responses / calls</th>
+                  </tr>
+                </thead>
+                <tbody id="statusCounts"></tbody>
+              </table>
+            </div>
+            <p class="status-note" id="transportCount"></p>
+          </article>
+        </div>
+        <div class="dashboard-actions">
+          <button id="investigate">Investigate failures</button
+          ><button id="browseFeatures">Browse features</button
+          ><button id="browseScenarios">Browse scenarios</button>
+        </div>
+        <details class="performance">
+          <summary>Observed functional API timings</summary>
+          <div id="performance"></div>
+          <p class="body-state">
+            Linear-interpolated percentiles (R7). Functional-test measurements,
+            not load-test or server-performance guarantees. Pending calls
+            excluded.
+          </p>
+        </details>
+        <details class="performance">
+          <summary>Run-scoped hooks</summary>
+          <div id="runHooks"></div>
+        </details>
+      </section>
+      <div id="warnings" class="warning-box"></div>
+      <section id="contentView" hidden>
+        <div class="section-heading">
+          <h2 id="sectionTitle"></h2>
+          <span id="resultCount" aria-live="polite"></span>
+        </div>
+        <p id="viewNote" class="filter-note"></p>
+        <section class="filters" aria-label="Report filters">
+          <label class="search-label"
+            >Search<input
+              id="search"
+              type="search"
+              placeholder="Scenario, step, endpoint…" /></label
+          ><label>Feature<select id="featureFilter"></select></label
+          ><label>Scenario<select id="scenarioFilter"></select></label
+          ><label>Tag<select id="tagFilter"></select></label
+          ><label id="statusLabel"
+            >Scenario status<select id="scenarioStatus"></select></label
+          ><label id="httpLabel"
+            >HTTP status<select id="httpFilter"></select></label
+          ><label id="categoryLabel"
+            >Failure category<select id="category">
+              <option value="">All</option>
+              <option value="step">Step failures</option>
+              <option value="hook">Hook failures</option>
+              <option value="transport">Transport / request throw</option>
+              <option value="no-http">No HTTP evidence</option>
+              <option value="other">Other Cucumber status</option>
+            </select></label
+          >
+        </section>
+        <button id="reset" class="failure-access">Reset filters</button>
+        <div id="records"></div>
+        <div class="pagination">
+          <button id="prev">Previous page</button><span id="page"></span
+          ><button id="next">Next page</button>
+        </div>
+      </section>
+      <p class="footer-note">
+        Cucumber Messages are authoritative · HTTP status is independent of
+        scenario outcome · self-contained offline HTML
+      </p>
+    </main>
+    <dialog id="details" aria-labelledby="dialogTitle">
+      <div class="modal-shell">
+        <header id="dialogHeader" class="modal-header"></header>
+        <div id="dialogAlert" class="modal-alert" hidden></div>
+        <div class="modal-body" id="dialogBody">
+          <nav
+            id="detailTabs"
+            class="tabs modal-tabs"
+            role="tablist"
+            aria-label="Request details"
+          >
+            <button id="requestTab" role="tab" aria-selected="true">
+              Request</button
+            ><button
+              id="responseTab"
+              role="tab"
+              aria-selected="false"
+              tabindex="-1"
+            >
+              Response</button
+            ><button
+              id="assertionsTab"
+              role="tab"
+              aria-selected="false"
+              tabindex="-1"
+            >
+              Assertions
+            </button>
+          </nav>
+          <section id="requestPanel" class="tab-panel"></section>
+          <section id="responsePanel" class="tab-panel" hidden></section>
+          <section id="assertionsPanel" class="tab-panel" hidden></section>
+        </div>
+      </div>
+    </dialog>
+    <script id="report-data" type="application/json">
+      /*REPORT_DATA*/
+    </script>
+    <script>
+      /*VIEW_SCRIPT*/
+    </script>
+  </body>
+</html>

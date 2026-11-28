@@ -1,0 +1,76 @@
+name: macOS verification
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: macos-verification-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  macos-verification:
+    runs-on: macos-latest
+    timeout-minutes: 35
+    env:
+      REPORTER_SINGLE_HTML: "1"
+      REQUIRE_MACOS: "1"
+    steps:
+      - name: Check out private source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Set up supported Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24.11.1
+          cache: npm
+      - name: Confirm genuine hosted macOS
+        env:
+          VERIFY_RUNNER_ENVIRONMENT: ${{ runner.environment }}
+          VERIFY_RUNNER_OS: ${{ runner.os }}
+        run: node -e 'const assert=require("node:assert/strict");assert.equal(process.platform,"darwin");assert.equal(process.env.VERIFY_RUNNER_ENVIRONMENT,"github-hosted");console.log({platform:process.platform,arch:process.arch,node:process.version,runner:process.env.VERIFY_RUNNER_ENVIRONMENT})'
+      - name: Install dependencies and browser runtimes
+        run: |
+          npm ci
+          npm exec -- playwright install chromium chrome
+      - name: Build and check reporter
+        run: |
+          npm run build
+          npm run build:examples
+          npm run typecheck
+          npm run lint
+          npm run format:check
+          npm test
+          node tests/resilience.cjs
+          node tests/auto-capture.cjs
+      - name: Pack actual npm artifact
+        run: |
+          mkdir -p "$RUNNER_TEMP/reporter-package"
+          npm pack --dry-run --json > "$RUNNER_TEMP/reporter-pack-dry-run.json"
+          npm pack --json --pack-destination "$RUNNER_TEMP/reporter-package" > "$RUNNER_TEMP/reporter-pack.json"
+      - name: Verify genuine automatic assertion failures and retries
+        run: |
+          TARBALL=$(find "$RUNNER_TEMP/reporter-package" -maxdepth 1 -name '*.tgz' -print -quit)
+          node tests/assertions-automatic.cjs "$TARBALL" "$RUNNER_TEMP/assertion-verification"
+      - name: Verify independent seven-scenario tarball installation
+        env:
+          VERIFY_RUNNER_ENVIRONMENT: ${{ runner.environment }}
+          VERIFY_RUNNER_OS: ${{ runner.os }}
+        run: |
+          TARBALL=$(find "$RUNNER_TEMP/reporter-package" -maxdepth 1 -name '*.tgz' -print -quit)
+          npm run verify:independent -- --tarball "$TARBALL" --work "$RUNNER_TEMP/independent-verification" --acceptance "$RUNNER_TEMP/macos-acceptance"
+      - name: Upload one final acceptance HTML and verification results
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: macos-acceptance
+          path: |
+            ${{ runner.temp }}/macos-acceptance/*.html
+            ${{ runner.temp }}/macos-acceptance/verification.json
+          if-no-files-found: error
+          retention-days: 14
+          overwrite: true
+      - name: Upload verified installable package
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: macos-npm-package
+          path: ${{ runner.temp }}/reporter-package/*.tgz
+          if-no-files-found: error
+          retention-days: 14
+          overwrite: true

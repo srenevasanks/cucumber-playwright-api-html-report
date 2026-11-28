@@ -1,0 +1,8 @@
+node_modules
+dist
+examples-build
+package-lock.json
+*.tgz
+
+# Keep the existing independent fixture byte-for-byte pristine.
+tests/fixtures/independent-api/
