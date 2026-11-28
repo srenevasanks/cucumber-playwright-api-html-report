@@ -127,5 +127,26 @@
   },
   "bin": {
     "cucumber-playwright-html-report": "dist/cli.js"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/srenevasanks/cucumber-playwright-html-report.git"
+  },
+  "homepage": "https://github.com/srenevasanks/cucumber-playwright-html-report#readme",
+  "bugs": {
+    "url": "https://github.com/srenevasanks/cucumber-playwright-html-report/issues"
+  },
+  "keywords": [
+    "cucumber",
+    "cucumber-js",
+    "playwright",
+    "api-testing",
+    "html-report",
+    "automation",
+    "typescript",
+    "javascript"
+  ],
+  "publishConfig": {
+    "access": "public"
   }
 }
