@@ -1,4 +1,4 @@
-name: Verify published npm 1.0.0
+name: Verify published npm 1.0.1
 on:
   workflow_dispatch:
 permissions:
@@ -19,16 +19,16 @@ jobs:
           set -euo pipefail
           ready=0
           for attempt in $(seq 1 30); do
-            if npm view cucumber-playwright-api-html-report@1.0.0 version --registry=https://registry.npmjs.org --prefer-online 2>/dev/null | grep -qx '1.0.0'; then
+            if npm view cucumber-playwright-api-html-report@1.0.1 version --registry=https://registry.npmjs.org --prefer-online 2>/dev/null | grep -qx '1.0.1'; then
               ready=1
-              echo "Registry confirms version 1.0.0."
+              echo "Registry confirms version 1.0.1."
               break
             fi
             echo "Registry still processing package (attempt $attempt/30)."
             sleep 15
           done
-          test "$ready" -eq 1 || { echo "npm registry did not expose version 1.0.0 within verification window"; exit 1; }
-          npm view cucumber-playwright-api-html-report@1.0.0 dist.tarball --registry=https://registry.npmjs.org --prefer-online
+          test "$ready" -eq 1 || { echo "npm registry did not expose version 1.0.1 within verification window"; exit 1; }
+          npm view cucumber-playwright-api-html-report@1.0.1 dist.tarball --registry=https://registry.npmjs.org --prefer-online
       - name: Install published release in a fresh isolated project
         shell: bash
         run: |
@@ -36,6 +36,6 @@ jobs:
           mkdir -p "$RUNNER_TEMP/npm-public-consumer"
           cd "$RUNNER_TEMP/npm-public-consumer"
           npm init -y >/dev/null
-          npm install --no-audit --no-fund --save-dev @cucumber/cucumber@13.3.0 playwright@1.65.1 cucumber-playwright-api-html-report@1.0.0
-          npm ls cucumber-playwright-api-html-report@1.0.0
-          node -e 'const fs=require("fs");const p=JSON.parse(fs.readFileSync("node_modules/cucumber-playwright-api-html-report/package.json","utf8"));if(p.version!=="1.0.0"||!fs.existsSync("node_modules/cucumber-playwright-api-html-report/dist/cli.js"))process.exit(1);console.log("Published package and CLI verified",p.name,p.version)'
+          npm install --no-audit --no-fund --save-dev @cucumber/cucumber@13.3.0 playwright@1.65.1 cucumber-playwright-api-html-report@1.0.1
+          npm ls cucumber-playwright-api-html-report@1.0.1
+          node -e 'const fs=require("fs");const p=JSON.parse(fs.readFileSync("node_modules/cucumber-playwright-api-html-report/package.json","utf8"));if(p.version!=="1.0.1"||!fs.existsSync("node_modules/cucumber-playwright-api-html-report/dist/cli.js"))process.exit(1);console.log("Published package and CLI verified",p.name,p.version)'
