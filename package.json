@@ -135,5 +135,18 @@
   "homepage": "https://github.com/srenevasanks/cucumber-playwright-api-html-report#readme",
   "bugs": {
     "url": "https://github.com/srenevasanks/cucumber-playwright-api-html-report/issues"
+  },
+  "keywords": [
+    "cucumber",
+    "cucumber-js",
+    "playwright",
+    "api-testing",
+    "html-report",
+    "automation",
+    "typescript",
+    "javascript"
+  ],
+  "publishConfig": {
+    "access": "public"
   }
 }

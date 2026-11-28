@@ -4,6 +4,32 @@ A Cucumber-first, offline investigation report. Scenario outcomes come from Cucu
 
 **Version 1.0.0 — verified; not published to npm.** Source and verification workflow are hosted in the private [GitHub repository](https://github.com/srenevasanks/cucumber-playwright-api-html-report). Supported and tested: Cucumber.js **13.3.0**, Messages **34.2.1**, Playwright **1.65.1**, TypeScript **6.0.3**, Node **24.11.1**, Windows x64, Ubuntu 24.04 under WSL2 using native Linux Node, and genuine GitHub-hosted macOS arm64 (`macos-latest`, Darwin 25.6.0); Chrome/Chromium offline UI and native clipboard checks passed. Peer ranges are intentionally narrow. The implementation is ESM, with explicit CommonJS setup/runtime bridges on Node 24.11+. Both CommonJS and ESM Cucumber support files are tested. No native Playwright Test or playwright-bdd adapter is claimed.
 
+## Install after npm publication
+
+Once the npm 1.0.0 release is visible in the public registry:
+
+```bash
+npm install --save-dev cucumber-playwright-api-html-report@1.0.0
+npx cucumber-playwright-api-html-report setup --dry-run
+npx cucumber-playwright-api-html-report setup
+npx cucumber-js --tags "@regression"
+```
+
+The setup command previews and, with approval, applies its reversible integration. One Cucumber execution produces one consolidated offline HTML report. The current npm package name has a narrowly tested Node/Cucumber/Playwright compatibility range; check the exact supported versions above before installing.
+
+## Maintainer release checklist (not yet published)
+
+These are future gated release steps, not authorization to publish or change visibility. The repository remains private.
+
+- Verify the private macOS GitHub Actions acceptance run, as well as Windows/Linux checks.
+- Make the GitHub repository **public** through repository Settings → General → Danger Zone → Change repository visibility (only after reviewing the contents for secrets).
+- Confirm the npm package name is available and the intended npm account has publishing rights. Set up npm publish authentication through a trusted publisher or an appropriately protected `NPM_TOKEN` secret, following npm's current account security requirements.
+- Review the `npm-publish` GitHub Actions environment and require maintainer approval before publishing. A first publication requires appropriate npm ownership/authentication.
+- Manually trigger **Publish npm 1.0.0** on `main` and type `PUBLISH-1.0.0`. This is an irreversible public npm publication; the workflow refuses to publish while the source repository is private.
+- Confirm the GitHub Actions run passed, then verify `npm view cucumber-playwright-api-html-report@1.0.0 version` and install the released version into a fresh independent Cucumber/Playwright project. Verify one HTML report with actual API evidence.
+
+The release workflow is deliberately manual and publication has not yet been triggered.
+
 ## Install the local package
 
 ### Automatic setup (recommended)

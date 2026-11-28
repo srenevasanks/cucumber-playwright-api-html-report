@@ -1,0 +1,59 @@
+name: Publish npm 1.0.0
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: "Type PUBLISH-1.0.0 to explicitly authorize public npm publication"
+        required: true
+        type: string
+permissions:
+  contents: read
+  id-token: write
+jobs:
+  publish:
+    if: ${{ inputs.confirm == 'PUBLISH-1.0.0' }}
+    runs-on: ubuntu-latest
+    environment: npm-publish
+    steps:
+      - name: Require public GitHub repository and official tag version
+        env:
+          REPOSITORY_PRIVATE: ${{ github.event.repository.private }}
+          REF_NAME: ${{ github.ref_name }}
+          REF_TYPE: ${{ github.ref_type }}
+        run: |
+          test "$REPOSITORY_PRIVATE" = "false" || { echo "BLOCKED: make this GitHub repository public first"; exit 1; }
+          test "$REF_TYPE" = "branch" || { echo "Run only from main"; exit 1; }
+          test "$REF_NAME" = "main" || { echo "Run only from main"; exit 1; }
+      - name: Checkout source
+        uses: actions/checkout@v4
+      - name: Set up supported Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24.11.1"
+          registry-url: https://registry.npmjs.org
+          cache: npm
+      - name: Check release metadata and install
+        run: |
+          node -e 'const p=require("./package.json");if(p.name!=="cucumber-playwright-api-html-report"||p.version!=="1.0.0")process.exit(1)'
+          npm ci
+      - name: Revalidate release
+        run: |
+          npm run build
+          npm run typecheck
+          npm run lint
+          npm run format:check
+          npm test
+          npm pack --dry-run
+      - name: Require npm publish credential
+        env:
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          test -n "$NPM_TOKEN" || { echo "BLOCKED: set NPM_TOKEN secret in npm-publish environment or configure trusted publishing"; exit 1; }
+      - name: Publish npm release with provenance
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: npm publish --access public --provenance
+      - name: Verify published version
+        run: |
+          npm view cucumber-playwright-api-html-report@1.0.0 version
+          npm view cucumber-playwright-api-html-report@1.0.0 dist.tarball
