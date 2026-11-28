@@ -7,7 +7,6 @@
 - Updated release documentation to reflect the published package and separate first-publication verification.
 - No reporter runtime logic, capture, assertions, or HTML layout changes.
 
-
 ## 1.0.0 — 2026-11-28 (initial public npm release)
 
 - Completed real Windows, native Ubuntu WSL2 and GitHub-hosted macOS arm64 verification.
