@@ -1,10 +1,5 @@
 name: Publish npm 1.0.1
 on:
-  push:
-    branches:
-      - main
-    paths:
-      - .github/release-authorizations/v1.0.1.txt
   workflow_dispatch:
     inputs:
       confirm:
@@ -19,7 +14,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   publish:
-    if: ${{ (github.event_name == 'workflow_dispatch' && inputs.confirm == 'PUBLISH-1.0.1') || (github.event_name == 'push' && github.ref == 'refs/heads/main') }}
+    if: ${{ inputs.confirm == 'PUBLISH-1.0.1' }}
     runs-on: ubuntu-latest
     environment: npm-publish
     steps:
@@ -34,13 +29,6 @@ jobs:
           test "$REF_NAME" = "main" || { echo "Run only from main"; exit 1; }
       - name: Checkout source
         uses: actions/checkout@v4
-      - name: Verify one-time release authorization
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-        run: |
-          if [ "$EVENT_NAME" = "push" ]; then
-            test "$(cat .github/release-authorizations/v1.0.1.txt)" = "PUBLISH-1.0.1" || { echo "Missing exact release authorization marker"; exit 1; }
-          fi
       - name: Set up supported Node
         uses: actions/setup-node@v4
         with:
