@@ -1,6 +1,6 @@
 {
   "name": "cucumber-playwright-api-html-report",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Standalone Cucumber.js and Playwright API automation HTML reporter",
   "type": "module",
   "license": "MIT",
