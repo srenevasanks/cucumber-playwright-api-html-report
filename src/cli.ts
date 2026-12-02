@@ -20,6 +20,8 @@ type Entry = {
 type State = {
   version: 1;
   integrationRevision?: number;
+  adapterSchema?: 1;
+  framework?: Framework;
   entries: Entry[];
   build: boolean;
   config: string;
@@ -280,6 +282,16 @@ async function setup(): Promise<void> {
             e.file +
             ". Review before running setup/rollback.",
         );
+    if (state.adapterSchema !== 1 || !state.framework)
+      throw Error(
+        "Legacy integration must be rolled back before running setup for the new adapters. Original backups are retained; no files changed.",
+      );
+    const selected = args.indexOf("--framework");
+    if (selected >= 0 && args[selected + 1] !== state.framework)
+      throw Error(
+        "Changing frameworks requires rollback before setup; no files changed.",
+      );
+    detectFramework(root, state.framework, state.config);
     if (state.integrationRevision !== 2) {
       await upgradeAssertions(state);
       return;
@@ -454,6 +466,8 @@ async function setup(): Promise<void> {
   const state: State = {
     version: 1,
     integrationRevision: 2,
+    adapterSchema: 1,
+    framework,
     entries: [],
     build: doBuild,
     config,

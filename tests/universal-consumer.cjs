@@ -360,19 +360,27 @@ After(async function(){if(this.api){await this.api.get('/after');await this.api.
     );
     if (native)
       assert.deepEqual(after, baseline, "native runner outcomes changed");
-    else
+    else {
+      const outcomes = (rows) =>
+        rows
+          .flatMap((f) =>
+            f.elements.map((e) =>
+              JSON.stringify([
+                f.uri,
+                e.name,
+                e.steps
+                  .filter((s) => !s.hidden)
+                  .map((s) => [s.keyword, s.name, s.result.status]),
+              ]),
+            ),
+          )
+          .sort();
       assert.deepEqual(
-        after.map((f) =>
-          f.elements.map((e) =>
-            e.steps.filter((s) => !s.hidden).map((s) => s.result.status),
-          ),
-        ),
-        baseline.map((f) =>
-          f.elements.map((e) =>
-            e.steps.filter((s) => !s.hidden).map((s) => s.result.status),
-          ),
-        ),
+        outcomes(after),
+        outcomes(baseline),
+        "Cucumber scenario identities and original step outcomes",
       );
+    }
     if (!native) {
       const hooks = after.flatMap((f) =>
         f.elements.flatMap((e) => e.steps.filter((s) => s.hidden)),

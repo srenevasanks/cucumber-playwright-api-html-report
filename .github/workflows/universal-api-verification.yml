@@ -28,6 +28,9 @@ jobs:
       - run: npm test
       - run: node tests/auto-capture.cjs
       - run: node tests/universal-security.cjs
+      - run: node tests/resilience.cjs
+      - run: node tests/volume.cjs
+      - run: node tests/universal-performance.cjs
   consumers:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
@@ -129,7 +132,7 @@ jobs:
       - name: Offline browser investigation
         shell: bash
         run: |
-          npm exec -- playwright install chromium
+          npm exec -- playwright install --with-deps chromium
           node tests/universal-browser.cjs "$RUNNER_TEMP/acceptance/report.html"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
