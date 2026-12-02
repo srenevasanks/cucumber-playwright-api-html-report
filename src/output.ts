@@ -1,7 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
 import { createHash } from "node:crypto";
-import { createRequire } from "node:module";
 
 export interface ExecutionIdentity {
   name: string;
@@ -123,37 +122,22 @@ export function reportConfiguration(
 ): Record<string, any> {
   let expression: string | null = null,
     source = "unavailable: effective CLI/configuration tags not supplied";
-  try {
-    if (!/cucumber(?:-js)?(?:\.js)?$/i.test(path.basename(argv[1] ?? "")))
-      throw Error();
-    const require = createRequire(import.meta.url);
-    const lib = path.dirname(require.resolve("@cucumber/cucumber"));
-    const version = JSON.parse(
-      fs.readFileSync(path.join(lib, "../package.json"), "utf8"),
-    ).version;
-    if (!/^13\.3\./.test(version)) throw Error();
-    const parser = require(
-      path.join(lib, "configuration/argv_parser.js"),
-    ).default;
-    const merge = require(
-      path.join(lib, "configuration/merge_configurations.js"),
-    ).mergeConfigurations;
-    const parsed = parser.parse(argv);
-    if (parsed.options.profile.length > 1) throw Error();
-    const resolved = merge({}, base, parsed.configuration);
-    expression = resolved.tags || "";
-    // Preserve the exact original single CLI expression when no config tags apply.
-    const values = argv.flatMap((v, i) =>
-      v === "--tags" || v === "-t"
-        ? [argv[i + 1]]
-        : v.startsWith("--tags=")
-          ? [v.slice(7)]
-          : [],
-    );
-    if (!base.tags && values.length === 1) expression = values[0];
-    source = "Cucumber.js 13.3 CLI parser and configuration merge";
-  } catch {
-    /* A safe fallback is preferable to a guessed execution label. */
+  const values = argv.flatMap((v, i) =>
+    v === "--tags" || v === "-t"
+      ? [argv[i + 1]]
+      : v.startsWith("--tags=")
+        ? [v.slice(7)]
+        : [],
+  );
+  if (
+    !argv.some(
+      (v) => v === "--profile" || v === "-p" || v.startsWith("--profile="),
+    )
+  ) {
+    const all = [base.tags, ...values].filter(Boolean);
+    expression =
+      all.length === 1 ? all[0] : all.map((t) => "(" + t + ")").join(" and ");
+    source = "Documented CLI tag options; no private parser access";
   }
   return {
     ...base,

@@ -1,5 +1,5 @@
 import type { APIRequest, APIRequestContext } from "playwright";
-import { world as currentWorld } from "@cucumber/cucumber";
+import { currentRecorder } from "./runtime-scope.js";
 import { createCapture, type EvidenceRecorder } from "./capture.js";
 import type { CaptureOptions } from "./safety.js";
 const stateKey = Symbol.for(
@@ -49,12 +49,7 @@ export function endScenario(world: object): void {
   if (state) state.active = false;
 }
 export function automaticRecorder(): EvidenceRecorder | undefined {
-  try {
-    const state = (currentWorld as any)[stateKey] as State | undefined;
-    return state?.active ? state.recorder : undefined;
-  } catch {
-    return undefined;
-  }
+  return currentRecorder();
 }
 export function wrapRequest(factory: APIRequest): APIRequest {
   return new Proxy(factory, {
@@ -69,7 +64,7 @@ export function wrapRequest(factory: APIRequest): APIRequest {
     },
   });
 }
-function wrapContext(
+export function wrapContext(
   raw: APIRequestContext,
   defaults: Record<string, any>,
 ): APIRequestContext {

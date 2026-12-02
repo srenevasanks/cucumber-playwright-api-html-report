@@ -33,15 +33,6 @@ fs.writeFileSync(
   'module.exports=require("./auto-config.js");\n',
 );
 fs.writeFileSync(
-  "dist/playwright-test-adapter.js",
-  'import * as original from "@playwright/test";import{wrapRequest}from"./auto-runtime.js";export * from "@playwright/test";export const request=wrapRequest(original.request);export default {...original,request};\n',
-);
-fs.writeFileSync(
-  "dist/playwright-test-adapter.d.ts",
-  'export * from "@playwright/test";export {request} from "playwright";declare const adapted: typeof import("@playwright/test");export default adapted;\n',
-);
-
-fs.writeFileSync(
   "dist/cucumber-adapter.cjs",
   'const original=require("@cucumber/cucumber");const {setWorldConstructor}=require("./cucumber-adapter.js");module.exports={...original,setWorldConstructor};\n',
 );
@@ -59,4 +50,24 @@ for (const file of ["formatter", "capture", "model", "render", "output"])
 fs.writeFileSync(
   "dist/automatic-assertions.cjs",
   'module.exports=require("./automatic-assertions.js");\n',
+);
+
+for (const file of [
+  "playwright-test-adapter",
+  "playwright-bdd-adapter",
+  "playwright-reporter",
+  "playwright-config",
+])
+  fs.writeFileSync(
+    "dist/" + file + ".cjs",
+    'module.exports=require("./' +
+      file +
+      '.js")' +
+      (file === "playwright-reporter" ? ".default" : "") +
+      ";\n",
+  );
+
+fs.writeFileSync(
+  "dist/cucumber-formatter.cjs",
+  'module.exports=require("./cucumber-formatter.js").default;\n',
 );

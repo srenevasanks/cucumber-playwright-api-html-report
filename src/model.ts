@@ -112,7 +112,7 @@ export interface Feature {
 export interface ExecutionModel {
   schema: "cucumber-playwright-api-html-report";
   version: 1;
-  adapter: "cucumber";
+  adapter: "cucumber" | "playwright" | "playwright-bdd";
   title: string;
   execution?: import("./output.js").ExecutionIdentity;
   project: string;

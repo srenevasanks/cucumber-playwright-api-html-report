@@ -1,0 +1,246 @@
+[
+  {
+    "file": ".github/workflows/generate-readme-assets.yml",
+    "sha256": "b9a926041fbfb5c2b64ecb50f97ae85c1399df9231dbfb3d7a556cb3f517d5b7"
+  },
+  {
+    "file": ".github/workflows/macos-verification.yml",
+    "sha256": "3eae00c84ac7820d92371af8605231b0ea0cfea07815dcabcac148056859a428"
+  },
+  {
+    "file": ".github/workflows/npm-release.yml",
+    "sha256": "ae497327e2b9e5f711dd3ef387f636b118d7b00b1e93c3957a9a5fc60a8eda9e"
+  },
+  {
+    "file": ".github/workflows/verify-npm-publication.yml",
+    "sha256": "016788ce3c2a92fb965d270342b11f8e45e249930528c9debda77658025738d0"
+  },
+  {
+    "file": "package-lock.json",
+    "sha256": "f554beba8480f441bb0791d117e5481409ffe03bed7492e9fe22c68400f4902c"
+  },
+  {
+    "file": "package.json",
+    "sha256": "3e57c05b5cb25c5a4192ef60c2ef2d6e3123e0ce319d437bb2e96154d9b69c79"
+  },
+  {
+    "file": "scripts/assets.cjs",
+    "sha256": "9eed980ba758fafd7e8afbfdc1715e10b55eec79d83f6965f442ad1e99be3f13"
+  },
+  {
+    "file": "scripts/generate-readme-screenshots.cjs",
+    "sha256": "736fc254615158a9c2c3113c9bd5b06ffd8dee6c9dbb79ba1213cb5fcc60d5fb"
+  },
+  {
+    "file": "scripts/make-comparison.cjs",
+    "sha256": "a50c659b8104f2bd33073bf34b0ee4596f1c5633afbc130fa28cd495f4906f44"
+  },
+  {
+    "file": "scripts/run.cjs",
+    "sha256": "425b267b19507cdb12ef875805752a513d084e74d31b79f866e2284049523714"
+  },
+  {
+    "file": "scripts/server.cjs",
+    "sha256": "7c686699fd662b1c35ba9928a2e3b55dfbc941870a7e57cb391f1e9fd464069f"
+  },
+  {
+    "file": "scripts/verify-independent-package.cjs",
+    "sha256": "f40630e8473c4a9382d8dbddd6f7376ca5848b5d042067886cab1d8e8c3d4410"
+  },
+  {
+    "file": "src/assertion-transform.ts",
+    "sha256": "6c3eddcbde55ec0390860c00a46177bbee93e772ed240fe361a9d2c37440132c"
+  },
+  {
+    "file": "src/auto-bootstrap.ts",
+    "sha256": "9f48e9866d7d6d792374bc02a01ad59da64057fc0bd098dfbca38c6c5a7918a1"
+  },
+  {
+    "file": "src/auto-config.ts",
+    "sha256": "ac69493a145cd621fa77b0001f9a3cf4cd62ffeedea98a1ab92818137b93fc01"
+  },
+  {
+    "file": "src/auto-options.ts",
+    "sha256": "1918f6eaa6152d0d9e57a20fd6662fc29f67752bc37bdad10e6e6c6ad101bce5"
+  },
+  {
+    "file": "src/auto-runtime.ts",
+    "sha256": "268ecd045f9b82f05856f8e81f021c18da92b36bd52f6cc92af082f2db7707d5"
+  },
+  {
+    "file": "src/automatic-assertions.ts",
+    "sha256": "2e08f444872537808f7bfebf1a5539de4506dc2dbc4c17e5666b231835efd272"
+  },
+  {
+    "file": "src/capture.ts",
+    "sha256": "b9132d44a783b73bcb42234a477f820bc05ac14ee06186b9cde6e41609c9d614"
+  },
+  {
+    "file": "src/cli.ts",
+    "sha256": "df65f61558c2715d66651e888983cc1420a86caf55fd515cfa2ac7468e7860a6"
+  },
+  {
+    "file": "src/cucumber-adapter.ts",
+    "sha256": "2d4481b3f98a3b25c0dacda0d6efb516f716d48ddd8bf1f6e6992877f47b7c76"
+  },
+  {
+    "file": "src/curl.ts",
+    "sha256": "09a2a69ccd12fe7b2b84ef6a6cc863ee628ad54b9561716322936585c6b09994"
+  },
+  {
+    "file": "src/formatter.ts",
+    "sha256": "7db3de7f1d447985ccb61a704e60cf1412e6c23056dcf85238b1799d55438827"
+  },
+  {
+    "file": "src/model.ts",
+    "sha256": "d62b069262503dd3d00e1c2db871ef219ce9c9ada7629a73e767609d6bc47519"
+  },
+  {
+    "file": "src/output.ts",
+    "sha256": "17ad6251b26ebfaa4d97c45bb4fb5067d06c7447cdc3a994f99918485a9fa4c4"
+  },
+  {
+    "file": "src/playwright-adapter.ts",
+    "sha256": "509af843b3c7e28461f227e43e17f7baf83339bb386157c186027d9a2652b050"
+  },
+  {
+    "file": "src/playwright-core-adapter.ts",
+    "sha256": "ce08057f7acee27d6bc76dd505cdac3543df437d67f62d904aaa363c9c77c6e4"
+  },
+  {
+    "file": "src/render.ts",
+    "sha256": "1058b87b612b8a8cebf74f1a6cf86fd1dc18f8c27c926e5866c8f5de07c8290f"
+  },
+  {
+    "file": "src/report.html",
+    "sha256": "8be72ea760c008d6fcaba9b434e7377c4ac5738b558debef45676058b394368f"
+  },
+  {
+    "file": "src/safety.ts",
+    "sha256": "bbc04f71c7a954451ad8ef5bf7b0849019eae2a3ac5c7adf4eee666441896564"
+  },
+  {
+    "file": "src/view.css",
+    "sha256": "0487445c641f4a0bdf479a7e7fb23556751ca433b686583859c226a6ad76be64"
+  },
+  {
+    "file": "src/view.js",
+    "sha256": "3191034331fe121efb8df0a3cb773164dce6e2f718640e396934c98da63b03e2"
+  },
+  {
+    "file": "tests/assertions-automatic.cjs",
+    "sha256": "83690c7a7de6a447d599b61c354f49cd3e6dd6f33363f7122ed6b549fe8bc87f"
+  },
+  {
+    "file": "tests/auto-capture.cjs",
+    "sha256": "18ef71eac156b197640b2a0c45348179cea46bd618519517414b6a006ac06548"
+  },
+  {
+    "file": "tests/browser.cjs",
+    "sha256": "1e61950f2fda45eab99d948c144c07521e2132fdb9c0bc6a55ab203a4cdd8115"
+  },
+  {
+    "file": "tests/check.cjs",
+    "sha256": "6af3c3dccb2192e8d437627fe8d0ffae8ad645c24f7d5b16138d3241c9d490c2"
+  },
+  {
+    "file": "tests/consumer-final.cjs",
+    "sha256": "9509ce42d46eb269f6f9847ff895d02d556133d7d8dec7f07b7fa45418f7bede"
+  },
+  {
+    "file": "tests/curl-check.cjs",
+    "sha256": "3c2cf8b977320a17e0c7e2733089a35f50a3897cadd26caadbab009b9078c06a"
+  },
+  {
+    "file": "tests/delivery-review.cjs",
+    "sha256": "3299a28188a30572e81a69fce0c2cbb2fd9bdbc563f3ee0a1053b23f3359738f"
+  },
+  {
+    "file": "tests/final-corrections.cjs",
+    "sha256": "0029e737568169a020e86ebfad8b6845d60a9074b637d620d1f8bd2662d5d82b"
+  },
+  {
+    "file": "tests/fixtures/independent-api/README.md",
+    "sha256": "3bbfe0c66a1b9cee68249e5f6cf633d66e8f1530ea2085b016301f99f02fd973"
+  },
+  {
+    "file": "tests/fixtures/independent-api/cucumber.mjs",
+    "sha256": "3e0d1f9ddee6c0f002c6ef5a9a5c146a3362e4e1a5523ebd148c93204ec028a4"
+  },
+  {
+    "file": "tests/fixtures/independent-api/features/catalogue.feature",
+    "sha256": "8be2d74d22dffe9b47b46afe08f0c35a4ca6a0219a6e4e0d80a081a7e6d6a333"
+  },
+  {
+    "file": "tests/fixtures/independent-api/features/records.feature",
+    "sha256": "d30033ee3e9888542d2b13551ccdb63fa54bc306b2a1e393bd2ecfc2470d199e"
+  },
+  {
+    "file": "tests/fixtures/independent-api/features/session.feature",
+    "sha256": "f6ee314f62f83e7bc8b0f9f32e117f2c8d0df6618e02cf56f9434ea2ec8014c3"
+  },
+  {
+    "file": "tests/fixtures/independent-api/package-lock.json",
+    "sha256": "d6c0a2b58b319f59e39411deb0f826a046624790408c9f547959c243a9c5d63a"
+  },
+  {
+    "file": "tests/fixtures/independent-api/package.json",
+    "sha256": "0a29ce8556d2c1570efdbba9d6a8664ce36ac14304d83f346c69823ec04767b7"
+  },
+  {
+    "file": "tests/fixtures/independent-api/server.mjs",
+    "sha256": "2d7a7423b1917878d37292a5d0e732aea0593e80c2609c070fc8d83f04f33fbe"
+  },
+  {
+    "file": "tests/fixtures/independent-api/src/hooks.ts",
+    "sha256": "60613c04c8dcf7c7231ee1e27d811c52cb03a22161ab84363335572e8ef73ecf"
+  },
+  {
+    "file": "tests/fixtures/independent-api/src/steps.ts",
+    "sha256": "4a81a11ef54c7fb872856f701ec58200301087007e537c3dc827fa3bda2881e0"
+  },
+  {
+    "file": "tests/fixtures/independent-api/src/world.ts",
+    "sha256": "b0744070526bed37ad55b655bdbd7186e7ea43392e84546c5a81cc64b5747362"
+  },
+  {
+    "file": "tests/fixtures/independent-api/tsconfig.json",
+    "sha256": "55356e69982ca9182f41ee1bf39ad08f624eaca7913554a8459291d47817ca44"
+  },
+  {
+    "file": "tests/mixed.cjs",
+    "sha256": "d23a24de792a8ea418496a93709aa3b46f5be54c19a8e6b8a9ee1734480df413"
+  },
+  {
+    "file": "tests/output.cjs",
+    "sha256": "b5992c821c9e3d218739ed9a1093dca33fc305a3a7d263ee1206b17aa754cab2"
+  },
+  {
+    "file": "tests/package.cjs",
+    "sha256": "f36a7bdcfb067c71ea546b5ef57aeb9a9135e93801222210ab03c5c47dfb4959"
+  },
+  {
+    "file": "tests/popup.cjs",
+    "sha256": "2533ace20a3878d41c6a463d653f8746efd0142107fd9858d732b1ce81c76bd8"
+  },
+  {
+    "file": "tests/reference-review.cjs",
+    "sha256": "49b888a06c3f9f15420dbc8e2103bf835b3c4b1bef1147fbd4a4040584397d48"
+  },
+  {
+    "file": "tests/resilience.cjs",
+    "sha256": "b4a9dbd002ba56a22e5b31a7c93c42345e6d52f26d24d4e9fbf02574081b2708"
+  },
+  {
+    "file": "tests/review.cjs",
+    "sha256": "d10a464694d4551807a973c8c6a0cbfaf86bfb70698fbf050fc43e2a52518f25"
+  },
+  {
+    "file": "tests/visual.cjs",
+    "sha256": "4a4b3fc4a67d8cdd0c04fefcdaa8e0cefe73616514e115ed656a926286feeada"
+  },
+  {
+    "file": "tests/volume.cjs",
+    "sha256": "6c2ca9c2dbba5dcdb0fae3c29776d66bb1a41f4ce9c95953aa17f25a70b580b4"
+  }
+]

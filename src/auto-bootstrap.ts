@@ -1,3 +1,4 @@
+import "./cucumber-scope.js";
 import { Before, After } from "@cucumber/cucumber";
 import { beginScenario, endScenario } from "./auto-runtime.js";
 import { readAutomaticOptions } from "./auto-options.js";

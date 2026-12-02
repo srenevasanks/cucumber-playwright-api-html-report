@@ -55,6 +55,27 @@ export function transformAssertions(file: string, text: string): string {
     ts.forEachChild(n, scan);
   }
   scan(sf);
+  // A text-only transform cannot prove which shadowed binding is called.
+  // Preserve the original file instead of attributing unrelated helpers as assertions.
+  const watched = new Set([...asserts, ...named.keys(), ...expects]);
+  const declarations = new Map<string, number>();
+  function declared(name: ts.BindingName): void {
+    if (ts.isIdentifier(name)) {
+      if (watched.has(name.text))
+        declarations.set(name.text, (declarations.get(name.text) ?? 0) + 1);
+    } else
+      for (const element of name.elements)
+        if (ts.isBindingElement(element)) declared(element.name);
+  }
+  function scopes(n: ts.Node): void {
+    if (ts.isVariableDeclaration(n) || ts.isParameter(n)) declared(n.name);
+    else if (ts.isImportSpecifier(n) || ts.isNamespaceImport(n))
+      declared(n.name);
+    else if (ts.isImportClause(n) && n.name) declared(n.name);
+    ts.forEachChild(n, scopes);
+  }
+  scopes(sf);
+  if ([...declarations.values()].some((n) => n > 1)) return text;
   let alias = "__cucumberApiAssertions";
   while (text.includes(alias)) alias += "_";
   const edits: { start: number; end: number; value: string }[] = [];

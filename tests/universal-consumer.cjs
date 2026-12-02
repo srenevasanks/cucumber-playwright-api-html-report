@@ -1,0 +1,578 @@
+/* Independent, baseline-first tarball consumers. No imports of repository runtime source. */
+const fs = require("node:fs");
+const path = require("node:path");
+const os = require("node:os");
+const http = require("node:http");
+const assert = require("node:assert/strict");
+const { spawn } = require("node:child_process");
+const pkg = "cucumber-playwright-api-html-report";
+const kind = process.env.VERIFY_FRAMEWORK || "playwright";
+const pw = process.env.VERIFY_PW || "1.65.1";
+const cuc = process.env.VERIFY_CUCUMBER || "13.3.0";
+const bdd = process.env.VERIFY_BDD || "9.2.1";
+const esm = process.env.VERIFY_MODULE === "esm";
+const ts = process.env.VERIFY_LANGUAGE === "ts";
+const custom = process.env.VERIFY_CUSTOM === "1";
+const tar = path.resolve(process.argv[2] || "");
+assert(fs.statSync(tar).isFile(), "Pass the built npm tarball");
+const root = fs.mkdtempSync(path.join(os.tmpdir(), "api-report-consumer-"));
+const write = (f, s) => {
+  fs.mkdirSync(path.dirname(path.join(root, f)), { recursive: true });
+  fs.writeFileSync(path.join(root, f), s);
+};
+const extension = ts ? (esm ? "mts" : "ts") : esm ? "mjs" : "cjs";
+const imp = (names, from) =>
+  esm || ts
+    ? `import ${names} from '${from}';\n`
+    : `const ${names.replace(/ as /g, ": ")}=require('${from}');\n`;
+const exported = (s) => (esm ? "export default " + s : "module.exports=" + s);
+async function run(command, args, expected = 0, env = {}) {
+  const logname = `${String(run.n++).padStart(2, "0")}-${path.basename(command)}.log`;
+  const windowsNpm = process.platform === "win32" && command === "npm";
+  const child = spawn(
+    windowsNpm ? process.execPath : command,
+    windowsNpm
+      ? [
+          process.env.npm_execpath ||
+            path.join(
+              path.dirname(process.execPath),
+              "node_modules/npm/bin/npm-cli.js",
+            ),
+          ...args,
+        ]
+      : args,
+    {
+      cwd: root,
+      env: { ...process.env, ...env },
+      stdio: ["ignore", "pipe", "pipe"],
+    },
+  );
+  let output = "";
+  child.stdout.on("data", (d) => (output += d));
+  child.stderr.on("data", (d) => (output += d));
+  const code = await new Promise((resolve, reject) => {
+    child.on("error", reject);
+    child.on("close", resolve);
+  });
+  write("logs/" + logname, output);
+  assert(
+    (Array.isArray(expected) ? expected : [expected]).includes(code),
+    `${command} ${args.join(" ")}\n${output}\nConsumer: ${root}`,
+  );
+  return output;
+}
+run.n = 0;
+const node = (file, args = [], expected = 0, env = {}) =>
+  run(process.execPath, [file, ...args], expected, env);
+const bin = (module, file) => path.join(root, "node_modules", module, file);
+const cli = (args, expected = 0) =>
+  node(bin(pkg, "dist/cli.js"), args, expected);
+function reportPath() {
+  const files = fs
+    .readdirSync(path.join(root, "reports"))
+    .filter((f) => f.endsWith(".html"));
+  assert.equal(files.length, 1, "one current execution HTML");
+  return path.join(root, "reports", files[0]);
+}
+function model() {
+  const html = fs.readFileSync(reportPath(), "utf8");
+  return {
+    html,
+    data: JSON.parse(
+      html
+        .split('<script id="report-data" type="application/json">')[1]
+        .split("</script>")[0],
+    ),
+  };
+}
+function snapshot(files) {
+  return Object.fromEntries(
+    files.map((f) => [f, fs.readFileSync(path.join(root, f), "utf8")]),
+  );
+}
+async function main() {
+  console.log(
+    "Consumer:",
+    root,
+    JSON.stringify({ kind, pw, cuc, bdd, esm, ts, custom }),
+  );
+  const server = http.createServer((req, res) => {
+    res.setHeader("content-type", "application/json");
+    res.setHeader("set-cookie", "session=server-secret-value");
+    res.statusCode = req.url.startsWith("/missing") ? 404 : 200;
+    res.end(
+      JSON.stringify({
+        value: 7,
+        token: "server-secret-value",
+        path: req.url.split("?")[0],
+      }),
+    );
+  });
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  const base = "http://127.0.0.1:" + server.address().port;
+  try {
+    write(
+      "package.json",
+      JSON.stringify({
+        name: "independent-" + kind,
+        version: "1.0.0",
+        private: true,
+        type: esm ? "module" : "commonjs",
+        devDependencies:
+          kind === "cucumber"
+            ? { "@cucumber/cucumber": cuc, playwright: pw }
+            : {
+                "@playwright/test": pw,
+                ...(kind === "playwright-bdd" ? { "playwright-bdd": bdd } : {}),
+              },
+      }),
+    );
+    const native = kind !== "cucumber";
+    if (native) {
+      write(
+        "sentinel.cjs",
+        `const fs=require('node:fs');module.exports=class{rows=[];onTestEnd(t,r){this.rows.push({name:t.title,status:r.status,retry:r.retry})}onEnd(){fs.writeFileSync('native-results.json',JSON.stringify(this.rows.sort((a,b)=>(a.name+a.retry).localeCompare(b.name+b.retry))))}}`,
+      );
+      let config = `{testDir:'./spec',fullyParallel:true,workers:2,retries:1,reporter:[['./sentinel.cjs']],use:{baseURL:${JSON.stringify(base)},extraHTTPHeaders:{authorization:'Bearer client-secret-value'}}}`;
+      if (kind === "playwright") {
+        write("playwright.config." + (esm ? "mjs" : "cjs"), exported(config));
+        write(
+          "clients/service." + extension,
+          imp("{ request }", "playwright") +
+            `export async function isolated(base){const c=await request.newContext();try{return await c.get(base+'/custom')}finally{await c.dispose()}}`.replace(
+              "export ",
+              esm || ts ? "export " : "",
+            ) +
+            (!esm && !ts ? "\nexports.isolated=isolated;" : ""),
+        );
+        write(
+          "spec/api.spec." + extension,
+          imp("{ test, expect }", "@playwright/test") +
+            imp("{ isolated }", "../clients/service." + extension) +
+            `
+test.beforeEach(async({request})=>{await request.get('/before')});
+test.afterEach(async({request})=>{await request.get('/after')});
+test('concurrent calls',async({request})=>{await test.step('parallel API step',async()=>{const [a,b]=await Promise.all([request.get('/a?token=query-secret-value'),request.post('/b',{data:{password:'body-secret-value'}})]);expect(a.status()).toBe(200);const data=await b.json();expect(data.value).toBe(7);})});
+test('custom client',async()=>{const r=await isolated(${JSON.stringify(base)});expect(r.status()).toBe(200)});
+test('expected 404',async({request})=>{const r=await request.get('/missing');expect(r.status()).toBe(404)});
+test('transport error',async({request})=>{try{await request.get('http://127.0.0.1:1/unreachable',{timeout:1000})}catch(e){expect(Boolean(e)).toBe(true)}});
+test('retry recovery',async({request},info)=>{const r=await request.get('/retry');expect(r.status()).toBe(200);expect(info.retry).toBe(1)});
+test('assertion failure',async({request})=>{await test.step('investigate value',async()=>{const r=await request.get('/ok');const data=await r.json();expect(data.value).toBe(999)})});
+test.skip('skipped test',async()=>{});
+`,
+        );
+      } else {
+        const fixturePath = "support/custom." + extension;
+        if (custom)
+          write(
+            fixturePath,
+            imp("{ test as base }", "playwright-bdd") +
+              `${esm || ts ? "export const test=" : "const test=exports.test="}base.extend${ts ? "<{marker:string}>" : ""}({marker:async({},use)=>{await use('custom-fixture')}});`,
+          );
+        const importOption = custom ? `,importTestFrom:'./${fixturePath}'` : "";
+        config = config.replace(
+          "'./spec'",
+          'defineBddConfig({features:"features/**/*.feature",steps:["support/**/*.' +
+            extension +
+            '"]' +
+            importOption +
+            "})",
+        );
+        write(
+          "playwright.config." + (esm ? "mjs" : "cjs"),
+          imp("{ defineBddConfig }", "playwright-bdd") + exported(config),
+        );
+        write(
+          "features/api.feature",
+          'Feature: Real BDD API\n  Scenario Outline: value <id>\n    Given an API context\n    When I read "<id>"\n    Then the value is 7\n    Examples:\n      | id |\n      | first |\n      | second |\n  Scenario: retry recovery\n    When the retry condition is checked\n  Scenario: assertion failure\n    Then the value is unexpectedly 999\n',
+        );
+        write(
+          "support/steps." + extension,
+          imp("{ createBdd }", "playwright-bdd") +
+            imp("{ expect }", "@playwright/test") +
+            (custom ? imp("{ test }", "./custom." + extension) : "") +
+            `const {Given,When,Then,Before,After}=createBdd(${custom ? "test" : ""});
+Before(async({request})=>{await request.get('/before')});
+After(async({request})=>{await request.get('/after')});
+Given('an API context',async({request${custom ? ",marker" : ""}})=>{${custom ? "expect(marker).toBe('custom-fixture');" : ""}expect(Boolean(request)).toBe(true)});
+When('I read {string}',async({request},id)=>{const r=await request.get('/'+id);expect(r.status()).toBe(200)});
+Then('the value is 7',async({request})=>{const r=await request.get('/ok');const data=await r.json();expect(data.value).toBe(7)});
+When('the retry condition is checked',async({request,$testInfo})=>{await request.get('/retry');expect($testInfo.retry).toBe(1)});
+Then('the value is unexpectedly 999',async({request})=>{const r=await request.get('/ok');const data=await r.json();expect(data.value).toBe(999)});`,
+        );
+      }
+    } else {
+      write(
+        "cucumber." + (esm ? "mjs" : "cjs"),
+        (esm ? "export default async()=> (" : "module.exports=") +
+          `{default:{paths:['features/**/*.feature'],${esm ? "import" : "require"}:['${ts ? "compiled/support" : "support"}/**/*.${ts ? (esm ? "mjs" : "js") : extension}'],parallel:2,retry:1,format:['json:native-results.json']}, smoke:{tags:'@smoke'}}` +
+          (esm ? ");" : ";"),
+      );
+      write(
+        "features/api.feature",
+        "Feature: Real Cucumber API\n @smoke\n Scenario: first\n  Given a real API context\n  When I read the API\n  Then the value equals 7\n Scenario: second\n  Given a real API context\n  When I read the API\n  Then the value equals 7\n Scenario: retry recovery\n  When a retry condition is checked\n Scenario: failure without HTTP\n  Then a local value is wrong\n",
+      );
+      write(
+        "support/steps." + extension,
+        imp("{ Given, When, Then, Before, After }", "@cucumber/cucumber") +
+          imp("{ request }", "playwright") +
+          imp("assert", "node:assert/strict") +
+          imp("fs", "node:fs") +
+          `
+Before(async function({pickle}){if(pickle.name==='failure without HTTP')return;this.api=await request.newContext({baseURL:${JSON.stringify(base)},extraHTTPHeaders:{authorization:'Bearer client-secret-value'}});await this.api.get('/before')});
+Given('a real API context',function(){assert.ok(this.api)});
+When('I read the API',async function(){const [a,b]=await Promise.all([this.api.get('/ok?token=query-secret-value'),this.api.post('/other',{data:{password:'body-secret-value'}})]);assert.equal(a.status(),200);this.data=await b.json()});
+Then('the value equals 7',function(){assert.equal(this.data.value,7)});
+When('a retry condition is checked',async function(){await this.api.get('/retry');const file='retry-count.txt';const n=fs.existsSync(file)?Number(fs.readFileSync(file,'utf8')):0;fs.writeFileSync(file,String(n+1));assert.equal(n%2,1)});
+Then('a local value is wrong',function(){assert.equal(7,999)});
+After(async function(){if(this.api){await this.api.get('/after');await this.api.dispose()}});`,
+      );
+    }
+    if (ts)
+      write(
+        "tsconfig.json",
+        JSON.stringify({
+          compilerOptions: {
+            target: "ES2022",
+            types: ["node"],
+            module: "NodeNext",
+            moduleResolution: "NodeNext",
+            noEmit: native,
+            rootDir: ".",
+            outDir: "compiled",
+            allowImportingTsExtensions: native,
+            esModuleInterop: true,
+            skipLibCheck: true,
+          },
+          include: ["support/**/*", "spec/**/*", "clients/**/*"],
+        }),
+      );
+    if (ts) {
+      const p = JSON.parse(fs.readFileSync(path.join(root, "package.json")));
+      Object.assign(p.devDependencies, {
+        typescript: "6.0.3",
+        "@types/node": "24.10.1",
+      });
+      if (!native) p.scripts = { build: "tsc -p tsconfig.json" };
+      write("package.json", JSON.stringify(p));
+    }
+    await run("npm", ["install", "--no-audit", "--no-fund"]);
+    const pristineFiles = [];
+    function list(dir = "") {
+      for (const x of fs.readdirSync(path.join(root, dir), {
+        withFileTypes: true,
+      })) {
+        if (["node_modules", "logs"].includes(x.name)) continue;
+        const f = path.join(dir, x.name);
+        if (x.isDirectory()) list(f);
+        else pristineFiles.push(f);
+      }
+    }
+    list();
+    const original = snapshot(pristineFiles);
+    async function execute(extra = []) {
+      if (ts && !native) await run("npm", ["run", "build"]);
+      if (kind === "playwright-bdd")
+        await node(bin("playwright-bdd", "dist/cli/index.js"), ["test"]);
+      return native
+        ? node(bin("@playwright/test", "cli.js"), ["test", ...extra], 1)
+        : node(
+            bin("@cucumber/cucumber", "bin/cucumber.js"),
+            extra,
+            extra.includes("@smoke") ? 0 : 1,
+          );
+    }
+    await execute();
+    const baseline = JSON.parse(
+      fs.readFileSync(path.join(root, "native-results.json"), "utf8"),
+    );
+    await run("npm", ["install", "--no-audit", "--no-fund", tar]);
+    for (const dep of native
+      ? [
+          "@playwright/test",
+          ...(kind === "playwright-bdd" ? ["playwright-bdd"] : []),
+        ]
+      : ["@cucumber/cucumber", "playwright"])
+      assert.equal(
+        JSON.parse(
+          fs.readFileSync(path.join(root, "node_modules", dep, "package.json")),
+        ).version,
+        dep === "@cucumber/cucumber"
+          ? cuc
+          : dep === "playwright-bdd"
+            ? bdd
+            : pw,
+      );
+    if (native)
+      assert(
+        !fs.existsSync(path.join(root, "node_modules/@cucumber/cucumber")),
+        "Cucumber runtime must not be installed",
+      );
+    await cli(["setup", "--framework", "unknown", "--yes"], 1);
+    assert(!fs.existsSync(path.join(root, ".cucumber-api-report/active.json")));
+    if (native) {
+      const config = "playwright.config." + (esm ? "mjs" : "cjs");
+      const saved = fs.readFileSync(path.join(root, config), "utf8");
+      const unsupported = exported("()=>({})");
+      write(config, unsupported);
+      await cli(["setup", "--framework", kind, "--yes"], 1);
+      assert.equal(
+        fs.readFileSync(path.join(root, config), "utf8"),
+        unsupported,
+        "unsupported factory restored",
+      );
+      for (const [f, s] of Object.entries(original))
+        if (!["package.json", "package-lock.json", config].includes(f))
+          assert.equal(
+            fs.readFileSync(path.join(root, f), "utf8"),
+            s,
+            "failure recovery " + f,
+          );
+      assert(
+        !fs.existsSync(path.join(root, ".cucumber-api-report/active.json")),
+      );
+      write(config, saved);
+    }
+    await cli(["setup", "--framework", kind, "--dry-run"]);
+    for (const [f, s] of Object.entries(original))
+      if (!["package.json", "package-lock.json"].includes(f))
+        assert.equal(
+          fs.readFileSync(path.join(root, f), "utf8"),
+          s,
+          "dry-run modified " + f,
+        );
+    await cli(["setup", "--framework", kind, "--yes"]);
+    const state = fs.readFileSync(
+      path.join(root, ".cucumber-api-report/active.json"),
+      "utf8",
+    );
+    await cli(["setup", "--framework", kind, "--yes"]);
+    assert.equal(
+      fs.readFileSync(
+        path.join(root, ".cucumber-api-report/active.json"),
+        "utf8",
+      ),
+      state,
+    );
+    await execute();
+    const after = JSON.parse(
+      fs.readFileSync(path.join(root, "native-results.json"), "utf8"),
+    );
+    if (native)
+      assert.deepEqual(after, baseline, "native runner outcomes changed");
+    else
+      assert.deepEqual(
+        after.map((f) =>
+          f.elements.map((e) =>
+            e.steps.filter((s) => !s.hidden).map((s) => s.result.status),
+          ),
+        ),
+        baseline.map((f) =>
+          f.elements.map((e) =>
+            e.steps.filter((s) => !s.hidden).map((s) => s.result.status),
+          ),
+        ),
+      );
+    if (!native) {
+      const hooks = after.flatMap((f) =>
+        f.elements.flatMap((e) => e.steps.filter((s) => s.hidden)),
+      );
+      const originals = baseline.flatMap((f) =>
+        f.elements.flatMap((e) => e.steps.filter((s) => s.hidden)),
+      );
+      assert.equal(
+        hooks.length,
+        originals.length + 2 * baseline.flatMap((f) => f.elements).length,
+        "one initializer and finalizer per scenario",
+      );
+      assert(hooks.every((s) => s.result.status === "passed"));
+    }
+    let { data, html } = model();
+    const attempts = data.scenarios.flatMap((s) => s.attempts),
+      calls = attempts.flatMap((a) => a.calls),
+      assertions = attempts.flatMap((a) => a.assertions);
+    assert.equal(data.scenarios.length, kind === "playwright" ? 7 : 4);
+    assert(calls.length > 0);
+    assert(assertions.length > 0);
+    assert(assertions.some((a) => a.callId));
+    assert(
+      assertions.some((a) => !a.passed && a.expected === 999 && a.actual === 7),
+    );
+    assert.equal(
+      data.scenarios.find((s) => s.name === "retry recovery").attempts.length,
+      2,
+    );
+    if (kind === "cucumber")
+      assert.equal(
+        data.scenarios
+          .find((s) => s.name === "failure without HTTP")
+          .attempts.flatMap((a) => a.calls).length,
+        0,
+      );
+    for (const a of attempts)
+      for (const c of a.calls)
+        assert.equal(
+          a.steps.filter((s) => s.calls.some((x) => x.id === c.id)).length,
+          1,
+          "request has one step owner",
+        );
+    assert(calls.some((c) => c.response.status === 200));
+    assert(calls.some((c) => c.response.body));
+    for (const secret of [
+      "client-secret-value",
+      "server-secret-value",
+      "query-secret-value",
+      "body-secret-value",
+    ])
+      assert(!html.includes(secret), "secret leaked: " + secret);
+    if (kind === "playwright") {
+      assert.equal(
+        data.scenarios.find((s) => s.name === "retry recovery").attempts.length,
+        2,
+      );
+      assert(calls.some((c) => c.response.status === 404));
+      assert(calls.some((c) => c.error && c.response.status === null));
+      const failure = assertions.find(
+        (a) => !a.passed && a.expected === 999 && a.actual === 7,
+      );
+      assert(failure?.callId, "genuine failed assertion linked");
+      assert(
+        attempts.some((a) =>
+          a.steps.some(
+            (s) => s.text === "parallel API step" && s.calls.length === 2,
+          ),
+        ),
+      );
+    }
+    if (kind === "cucumber") {
+      await execute(["--tags", "@smoke"]);
+      assert.equal(
+        model().data.scenarios.length,
+        1,
+        "latest tag selection replaces report",
+      );
+      await execute();
+      assert.equal(model().data.scenarios.length, 4);
+    }
+    assert.equal(fs.readdirSync(path.join(root, "reports")).length, 1);
+    if (kind === "playwright" && process.env.VERIFY_SHARDS === "1") {
+      for (const n of [1, 2]) {
+        await node(
+          bin("@playwright/test", "cli.js"),
+          ["test", "--shard=" + n + "/2", "--reporter=blob"],
+          [0, 1],
+          { PLAYWRIGHT_BLOB_OUTPUT_DIR: path.join(root, "blob-" + n) },
+        );
+        for (const file of fs
+          .readdirSync(path.join(root, "blob-" + n))
+          .filter((f) => f.endsWith(".zip"))) {
+          fs.mkdirSync(path.join(root, "merge-input"), { recursive: true });
+          fs.copyFileSync(
+            path.join(root, "blob-" + n, file),
+            path.join(root, "merge-input", n + "-" + file),
+          );
+        }
+      }
+      write(
+        "merge.config.cjs",
+        `module.exports={reporter:[['${pkg}/playwright-reporter',{outputDirectory:'reports'}]]}`,
+      );
+      await node(
+        bin("@playwright/test", "cli.js"),
+        ["merge-reports", "--config=merge.config.cjs", "merge-input"],
+        0,
+      );
+      const merged = model().data;
+      assert.equal(
+        merged.run.status,
+        "FAILED",
+        "merge preserves actual failed execution status",
+      );
+      assert.equal(merged.scenarios.length, data.scenarios.length);
+      assert.equal(merged.summary.calls, calls.length);
+      assert.equal(
+        merged.scenarios.flatMap((s) => s.attempts.flatMap((a) => a.assertions))
+          .length,
+        assertions.length,
+      );
+      assert.deepEqual(
+        merged.scenarios
+          .map((s) => [s.name, s.status, s.attempts.length])
+          .sort(),
+        data.scenarios.map((s) => [s.name, s.status, s.attempts.length]).sort(),
+      );
+    }
+    const summary = {
+      status: "PASSED",
+      platform: process.platform,
+      node: process.version,
+      framework: kind,
+      playwright: pw,
+      cucumber: kind === "cucumber" ? cuc : null,
+      bdd: kind === "playwright-bdd" ? bdd : null,
+      language: ts ? "TypeScript" : "JavaScript",
+      module: esm ? "ESM" : "CommonJS",
+      custom,
+      scenarios: data.scenarios.length,
+      attempts: attempts.length,
+      calls: calls.length,
+      assertions: assertions.length,
+      report: reportPath(),
+      consumer: root,
+    };
+    const managed =
+      JSON.parse(state).entries.find(
+        (e) => e.backup && e.file.startsWith(native ? "spec" : "support"),
+      ) ?? JSON.parse(state).entries.find((e) => e.backup);
+    const applied = fs.readFileSync(path.join(root, managed.file), "utf8");
+    write(managed.file, applied + "\n// consumer edit after setup\n");
+    await cli(["rollback", "--yes"], 1);
+    assert(
+      fs
+        .readFileSync(path.join(root, managed.file), "utf8")
+        .endsWith("// consumer edit after setup\n"),
+    );
+    write(managed.file, applied);
+    await cli(["rollback", "--yes"]);
+    for (const [f, s] of Object.entries(original))
+      if (!["package.json", "package-lock.json"].includes(f))
+        assert.equal(
+          fs.readFileSync(path.join(root, f), "utf8"),
+          s,
+          "rollback " + f,
+        );
+    await execute();
+    write(
+      "verification.json",
+      JSON.stringify(
+        {
+          ...summary,
+          setup: "PASSED",
+          idempotence: "PASSED",
+          rollback: "PASSED",
+        },
+        null,
+        2,
+      ),
+    );
+    console.log(JSON.stringify(summary, null, 2));
+    if (process.env.VERIFY_ACCEPTANCE) {
+      fs.mkdirSync(process.env.VERIFY_ACCEPTANCE, { recursive: true });
+      fs.copyFileSync(
+        reportPath(),
+        path.join(process.env.VERIFY_ACCEPTANCE, "report.html"),
+      );
+    }
+    if (process.env.VERIFY_RESULTS)
+      fs.copyFileSync(
+        path.join(root, "verification.json"),
+        process.env.VERIFY_RESULTS,
+      );
+  } finally {
+    await new Promise((r) => server.close(r));
+  }
+}
+main().catch((e) => {
+  console.error(e);
+  process.exitCode = 1;
+});

@@ -5,7 +5,7 @@
   "type": "module",
   "license": "MIT",
   "engines": {
-    "node": ">=24.11 <25"
+    "node": "^22.12.0 || ^24.0.0"
   },
   "main": "dist/formatter.js",
   "types": "dist/formatter.d.ts",
@@ -68,6 +68,26 @@
       "types": "./dist/automatic-assertions.d.ts",
       "import": "./dist/automatic-assertions.js",
       "require": "./dist/automatic-assertions.cjs"
+    },
+    "./playwright-reporter": {
+      "types": "./dist/playwright-reporter.d.ts",
+      "import": "./dist/playwright-reporter.js",
+      "require": "./dist/playwright-reporter.cjs"
+    },
+    "./playwright-config": {
+      "types": "./dist/playwright-config.d.ts",
+      "import": "./dist/playwright-config.js",
+      "require": "./dist/playwright-config.cjs"
+    },
+    "./playwright-bdd": {
+      "types": "./dist/playwright-bdd-adapter.d.ts",
+      "import": "./dist/playwright-bdd-adapter.js",
+      "require": "./dist/playwright-bdd-adapter.cjs"
+    },
+    "./cucumber-formatter": {
+      "types": "./dist/cucumber-formatter.d.ts",
+      "import": "./dist/cucumber-formatter.js",
+      "require": "./dist/cucumber-formatter.cjs"
     }
   },
   "files": [
@@ -78,10 +98,11 @@
     "SECURITY.md"
   ],
   "peerDependencies": {
-    "@cucumber/cucumber": ">=13.3.0 <13.4",
-    "playwright": ">=1.65.1 <1.66",
-    "playwright-core": ">=1.65.1 <1.66",
-    "@playwright/test": ">=1.65.1 <1.66"
+    "@cucumber/cucumber": ">=12.2.0 <14",
+    "@playwright/test": ">=1.56.1 <1.66",
+    "playwright": ">=1.56.1 <1.66",
+    "playwright-core": ">=1.56.1 <1.66",
+    "playwright-bdd": ">=8.4.1 <10"
   },
   "peerDependenciesMeta": {
     "playwright": {
@@ -92,6 +113,12 @@
     },
     "@playwright/test": {
       "optional": true
+    },
+    "@cucumber/cucumber": {
+      "optional": true
+    },
+    "playwright-bdd": {
+      "optional": true
     }
   },
   "dependencies": {
@@ -100,9 +127,11 @@
   },
   "devDependencies": {
     "@cucumber/cucumber": "13.3.0",
+    "@playwright/test": "^1.65.1",
     "@types/node": "^24.0.0",
     "eslint": "^10.0.0",
     "playwright": "1.65.1",
+    "playwright-bdd": "^9.2.1",
     "prettier": "^3.0.0",
     "typescript": "6.0.3",
     "typescript-eslint": "^8.0.0"
