@@ -13,6 +13,7 @@ const bdd = process.env.VERIFY_BDD || "9.2.1";
 const esm = process.env.VERIFY_MODULE === "esm";
 const ts = process.env.VERIFY_LANGUAGE === "ts";
 const custom = process.env.VERIFY_CUSTOM === "1";
+const projects = kind === "playwright" && process.env.VERIFY_PROJECTS === "1";
 const tar = path.resolve(process.argv[2] || "");
 assert(fs.statSync(tar).isFile(), "Pass the built npm tarball");
 const root = fs.mkdtempSync(path.join(os.tmpdir(), "api-report-consumer-"));
@@ -134,12 +135,17 @@ async function main() {
         `const fs=require('node:fs');module.exports=class{rows=[];onTestEnd(t,r){this.rows.push({name:t.title,status:r.status,retry:r.retry})}onEnd(){fs.writeFileSync('native-results.json',JSON.stringify(this.rows.sort((a,b)=>(a.name+a.retry).localeCompare(b.name+b.retry))))}}`,
       );
       let config = `{testDir:'./spec',fullyParallel:true,workers:2,retries:1,reporter:[['./sentinel.cjs']],use:{baseURL:${JSON.stringify(base)},extraHTTPHeaders:{authorization:'Bearer client-secret-value'}}}`;
+      if (projects)
+        config = config.replace(
+          "testDir:",
+          "projects:[{name:'client-a'},{name:'client-b'}],testDir:",
+        );
       if (kind === "playwright") {
         write("playwright.config." + (esm ? "mjs" : "cjs"), exported(config));
         write(
           "clients/service." + extension,
           imp("{ request }", "playwright") +
-            `export async function isolated(base){const c=await request.newContext();try{return await c.get(base+'/custom')}finally{await c.dispose()}}`.replace(
+            `export async function isolated(base${ts ? ": string" : ""}){const c=await request.newContext();try{return await c.get(base+'/custom')}finally{await c.dispose()}}`.replace(
               "export ",
               esm || ts ? "export " : "",
             ) +
@@ -158,6 +164,7 @@ test('expected 404',async({request})=>{const r=await request.get('/missing');exp
 test('transport error',async({request})=>{try{await request.get('http://127.0.0.1:1/unreachable',{timeout:1000})}catch(e){expect(Boolean(e)).toBe(true)}});
 test('retry recovery',async({request},info)=>{const r=await request.get('/retry');expect(r.status()).toBe(200);expect(info.retry).toBe(1)});
 test('assertion failure',async({request})=>{await test.step('investigate value',async()=>{const r=await request.get('/ok');const data=await r.json();expect(data.value).toBe(999)})});
+test('expected failure',async({request})=>{test.fail();const r=await request.get('/expected-failure');const data=await r.json();expect(data.value).toBe(999)});
 test.skip('skipped test',async()=>{});
 `,
         );
@@ -272,6 +279,8 @@ After(async function(){if(this.api){await this.api.get('/after');await this.api.
     const original = snapshot(pristineFiles);
     async function execute(extra = []) {
       if (ts && !native) await run("npm", ["run", "build"]);
+      if (ts && native)
+        await node(bin("typescript", "bin/tsc"), ["-p", "tsconfig.json"]);
       if (kind === "playwright-bdd")
         await node(bin("playwright-bdd", "dist/cli/index.js"), ["test"]);
       return native
@@ -399,7 +408,21 @@ After(async function(){if(this.api){await this.api.get('/after');await this.api.
     const attempts = data.scenarios.flatMap((s) => s.attempts),
       calls = attempts.flatMap((a) => a.calls),
       assertions = attempts.flatMap((a) => a.assertions);
-    assert.equal(data.scenarios.length, kind === "playwright" ? 7 : 4);
+    assert.equal(
+      data.scenarios.length,
+      kind === "playwright" ? (projects ? 16 : 8) : 4,
+    );
+    assert.equal(
+      new Set(data.scenarios.map((s) => s.id)).size,
+      data.scenarios.length,
+      "distinct native scenario/project IDs",
+    );
+    if (projects)
+      assert(
+        data.scenarios.every((s) =>
+          /Native project: client-[ab]/.test(s.description),
+        ),
+      );
     assert(calls.length > 0);
     assert(assertions.length > 0);
     assert(assertions.some((a) => a.callId));
@@ -435,6 +458,15 @@ After(async function(){if(this.api){await this.api.get('/after');await this.api.
       assert(!html.includes(secret), "secret leaked: " + secret);
     if (kind === "playwright") {
       assert.equal(
+        data.scenarios.find((s) => s.name === "expected failure").status,
+        "PASSED",
+      );
+      assert.equal(
+        data.scenarios.find((s) => s.name === "expected failure").attempts[0]
+          .status,
+        "FAILED",
+      );
+      assert.equal(
         data.scenarios.find((s) => s.name === "retry recovery").attempts.length,
         2,
       );
@@ -450,6 +482,17 @@ After(async function(){if(this.api){await this.api.get('/after');await this.api.
             (s) => s.text === "parallel API step" && s.calls.length === 2,
           ),
         ),
+      );
+    }
+    if (process.env.VERIFY_SEQUENTIAL === "1") {
+      await execute(native ? ["--workers=1"] : ["--parallel", "0"]);
+      const sequential = model().data;
+      assert.equal(sequential.summary.calls, calls.length);
+      assert.deepEqual(
+        sequential.scenarios
+          .map((s) => [s.name, s.status, s.attempts.length])
+          .sort(),
+        data.scenarios.map((s) => [s.name, s.status, s.attempts.length]).sort(),
       );
     }
     if (kind === "cucumber") {
@@ -521,6 +564,7 @@ After(async function(){if(this.api){await this.api.get('/after');await this.api.
       language: ts ? "TypeScript" : "JavaScript",
       module: esm ? "ESM" : "CommonJS",
       custom,
+      projects: projects ? 2 : 1,
       scenarios: data.scenarios.length,
       attempts: attempts.length,
       calls: calls.length,

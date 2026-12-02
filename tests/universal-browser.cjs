@@ -20,6 +20,27 @@ const { pathToFileURL } = require("node:url");
     const file = path.resolve(process.argv[2]);
     await page.goto(pathToFileURL(file).href);
     await page.locator("#scenarioTotal").waitFor();
+    const selected = await page.evaluate(() => {
+      const data = JSON.parse(
+        document.querySelector("#report-data").textContent,
+      );
+      const failure = data.scenarios.find(
+        (s) =>
+          s.status === "FAILED" &&
+          s.attempts.at(-1)?.assertions.some((a) => !a.passed && a.callId),
+      );
+      const scenario =
+        failure ?? data.scenarios.find((s) => s.attempts.at(-1)?.calls.length);
+      const attempt = scenario.attempts.at(-1);
+      const assertion = failure
+        ? attempt.assertions.find((a) => !a.passed && a.callId)
+        : undefined;
+      return {
+        id: scenario.id,
+        callId: assertion?.callId ?? attempt.calls[0].id,
+        failed: Boolean(failure),
+      };
+    });
     const screenshot = (name) =>
       page.screenshot({ path: path.join(path.dirname(file), name + ".png") });
     await screenshot("dashboard");
@@ -27,22 +48,40 @@ const { pathToFileURL } = require("node:url");
     await screenshot("failed");
     await page.locator("#featuresNav").click();
     assert(await page.locator(".feature-card").count());
-    await page.locator("#scenariosNav").click();
+    await page
+      .locator(selected.failed ? "#failedNav" : "#scenariosNav")
+      .click();
     await page
       .locator(".feature-group")
       .evaluateAll((nodes) => nodes.forEach((n) => (n.open = true)));
-    const scenario = page.locator(".scenario-card").first();
+    const scenario = page.locator(
+      `.scenario-card[data-scenario-id=${JSON.stringify(selected.id)}]`,
+    );
     await scenario.locator(".scenario-summary").click();
     await scenario.locator(".scenario-content").waitFor();
     await page
       .locator(".attempt-details,.execution-step")
       .evaluateAll((nodes) => nodes.forEach((n) => (n.open = true)));
-    const link = scenario.locator(".call-link").first();
+    const link = scenario.locator(
+      `.call-link[data-call-id=${JSON.stringify(selected.callId)}]`,
+    );
     await link.scrollIntoViewIfNeeded();
     await link.focus();
     const y = await page.evaluate(() => scrollY);
     await link.click();
     await page.locator("#details").waitFor({ state: "visible" });
+    if (selected.failed) {
+      assert(await page.locator("#dialogAlert").isVisible());
+      await page.locator("#assertionsTab").click();
+      const evidence = await page.locator("#assertionsPanel").innerText();
+      assert(evidence.includes("999") && evidence.includes("7"));
+      await page.locator("#responseTab").click();
+      assert(
+        (await page.locator("#responsePanel").innerText()).includes(
+          '"value": 7',
+        ),
+      );
+    }
     for (const tab of ["request", "response", "assertions"]) {
       await page.locator("#" + tab + "Tab").click();
       assert((await page.locator("#" + tab + "Panel").innerText()).length > 0);

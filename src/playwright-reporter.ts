@@ -76,6 +76,29 @@ export default class ApiPlaywrightReporter implements Reporter {
   private omitted = 0;
   constructor(private options: ReportOptions = {}) {}
   onBegin(_config: FullConfig, suite: Suite) {
+    // Titles/diagnostics must obey the same explicitly configured secret policy as capture.
+    const policies = (_config.projects ?? []).map(
+      (p) => (p.metadata as any)?.apiReport ?? {},
+    );
+    this.options = {
+      ...this.options,
+      secretValues: [
+        ...(this.options.secretValues ?? []),
+        ...policies.flatMap((p) =>
+          Array.isArray(p.secretValues)
+            ? p.secretValues.filter((v: unknown) => typeof v === "string")
+            : [],
+        ),
+      ],
+      sensitiveKeys: [
+        ...(this.options.sensitiveKeys ?? []),
+        ...policies.flatMap((p) =>
+          Array.isArray(p.sensitiveKeys)
+            ? p.sensitiveKeys.filter((v: unknown) => typeof v === "string")
+            : [],
+        ),
+      ],
+    };
     this.suite = suite;
     this.start = Date.now();
   }
@@ -393,17 +416,33 @@ export default class ApiPlaywrightReporter implements Reporter {
           warnings: [],
         }));
       const latest = attempts.at(-1)!;
+      const expectedFailure = test.expectedStatus === "failed";
+      const projectName = test.parent.project?.()?.name;
+      const outcomeStatus =
+        expectedFailure && latest.status === "FAILED"
+          ? "PASSED"
+          : expectedFailure && latest.status === "PASSED"
+            ? "FAILED"
+            : latest.status;
       const s: Scenario = {
         id: test.id,
         name: cleanText(test.title, this.options),
-        description: "",
+        description:
+          (projectName
+            ? "Native project: " + cleanText(projectName, this.options) + ". "
+            : "") +
+          (expectedFailure
+            ? "Native expected status: failed. Actual attempt status: " +
+              latest.status +
+              ". Assertion evidence retains its real PASS/FAIL result."
+            : ""),
         featureId,
         file: path.basename(file),
         line: test.location.line,
         tags: (bdd?.tags ?? test.tags ?? []).map((v) =>
           cleanText(v, this.options),
         ),
-        status: latest.status,
+        status: outcomeStatus,
         retried: attempts.length > 1,
         attempts,
       };

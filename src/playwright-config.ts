@@ -21,7 +21,10 @@ export function withPlaywrightReport(original: any): any {
       ...reporter,
       [
         require.resolve("cucumber-playwright-api-html-report/playwright-reporter"),
-        { outputDirectory: path.resolve("reports") },
+        {
+          ...original.metadata?.apiReport,
+          outputDirectory: path.resolve("reports"),
+        },
       ],
     ],
   };

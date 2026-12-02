@@ -31,6 +31,12 @@ jobs:
       - run: node tests/resilience.cjs
       - run: node tests/volume.cjs
       - run: node tests/universal-performance.cjs
+      - name: Retained packed-package assertion and hook regressions
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/assertion-package"
+          npm pack --pack-destination "$RUNNER_TEMP/assertion-package"
+          node tests/assertions-automatic.cjs "$RUNNER_TEMP/assertion-package/cucumber-playwright-api-html-report-1.0.1.tgz" "$RUNNER_TEMP/assertion-regression"
   consumers:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
@@ -109,6 +115,8 @@ jobs:
       VERIFY_MODULE: ${{ matrix.adapter.module }}
       VERIFY_CUSTOM: ${{ matrix.adapter.custom }}
       VERIFY_SHARDS: "1"
+      VERIFY_SEQUENTIAL: "1"
+      VERIFY_PROJECTS: ${{ matrix.adapter.id == 'pw165-ts-esm' && '1' || '0' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1

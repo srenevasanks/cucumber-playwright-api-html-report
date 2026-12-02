@@ -29,6 +29,7 @@ The CI matrix is a finite set of candidate combinations, not a promise about eve
 
 - Arbitrary custom clients or runtime dependency injection not represented by recognized source imports.
 - Cucumber distributed stream merging across independent runs; native Playwright blob merging is the implemented distributed route.
+- Automatic API capture in global/worker hooks without an active public World/TestInfo capture scope. Native runner diagnostics are retained; unavailable HTTP evidence is not synthesized.
 - Source operand capture for arbitrary matchers, soft/poll assertions, shadowed bindings and precompiled dependencies.
 - Legacy generated setup wrappers using removed private-parser APIs require rollback followed by setup; their historical backups remain necessary. This is a development migration limitation, not silently claimed backward compatibility.
 - Framework versions outside the exact candidate minors fail preflight. Patch versions and untested peer-range combinations are not independently verified by inference.

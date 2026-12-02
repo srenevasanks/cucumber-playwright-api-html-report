@@ -18,13 +18,22 @@ const fs = require("node:fs"),
   });
   const test = {
     id: "test",
-    title: "failure without named step",
+    title: "project-policy-secret failure without named step",
     tags: [],
     location: { file: "test.spec.js", line: 1 },
     parent: { title: "suite" },
     retries: 0,
   };
-  reporter.onBegin({}, { allTests: () => [test] });
+  reporter.onBegin(
+    {
+      projects: [
+        {
+          metadata: { apiReport: { secretValues: ["project-policy-secret"] } },
+        },
+      ],
+    },
+    { allTests: () => [test] },
+  );
   const attachment = (value) => ({
     name: "api-evidence:" + value.id + ":complete",
     contentType: MIME,
@@ -100,6 +109,7 @@ const fs = require("node:fs"),
     "extra-secret",
     "assert-secret",
     "actual-secret",
+    "project-policy-secret",
   ])
     assert(!html.includes(v), v);
   const model = JSON.parse(
