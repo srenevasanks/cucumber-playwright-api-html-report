@@ -241,6 +241,16 @@ export function transformExecutionScopes(file: string, text: string): string {
     changed = false;
     const size = roots.size + bddFactories.size + bddObjects.size + steps.size;
     function aliases(n: ts.Node): void {
+      if (
+        ts.isBinaryExpression(n) &&
+        n.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
+        ts.isPropertyAccessExpression(n.left) &&
+        ts.isCallExpression(n.right)
+      ) {
+        const p = nativePath(n.right.expression);
+        if (p?.length === 1 && p[0] === "extend")
+          roots.add(key(n.left.name as ts.Identifier));
+      }
       if (ts.isVariableDeclaration(n) && n.initializer) {
         if (
           ts.isIdentifier(n.initializer) &&
@@ -274,12 +284,18 @@ export function transformExecutionScopes(file: string, text: string): string {
             bddFactories.add(key(n.name));
         }
       }
-      if (
-        ts.isVariableDeclaration(n) &&
-        n.initializer &&
-        ts.isCallExpression(n.initializer)
-      ) {
-        const call = n.initializer,
+      if (ts.isVariableDeclaration(n) && n.initializer) {
+        let value = n.initializer;
+        while (
+          ts.isBinaryExpression(value) &&
+          value.operatorToken.kind === ts.SyntaxKind.EqualsToken
+        )
+          value = value.right;
+        if (!ts.isCallExpression(value)) {
+          ts.forEachChild(n, aliases);
+          return;
+        }
+        const call = value,
           p = nativePath(call.expression);
         if (
           p?.length === 1 &&

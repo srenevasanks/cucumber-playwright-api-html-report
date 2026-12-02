@@ -592,6 +592,12 @@ After(async function(){if(this.api){await this.api.get('/after');await this.api.
           ),
         "local derived fixture callback preserves scope",
       );
+      assert(
+        data.scenarios
+          .filter((s) => s.name === "imported native fixture")
+          .every((s) => s.attempts[0].assertions.length === 1),
+        "imported fixture test assertions are captured in the same scope",
+      );
       assert.equal(
         data.scenarios.find((s) => s.name === "expected failure").status,
         "PASSED",

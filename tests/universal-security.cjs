@@ -90,6 +90,22 @@ const fs = require("node:fs"),
   });
   scope.leaveNativeTest(second);
   const out = fs.mkdtempSync(path.join(os.tmpdir(), "api-report-security-"));
+  const fixtureFile = path.join(out, "fixture.cjs"),
+    testFile = path.join(out, "fixture.spec.cjs");
+  fs.writeFileSync(
+    fixtureFile,
+    "const {test:base}=require('@playwright/test');const test=exports.test=base.extend({});",
+  );
+  const testText =
+    "const {test}=require('./fixture.cjs');test('real',async()=>{});";
+  fs.writeFileSync(testFile, testText);
+  const { setScopeSourceFiles } =
+    await import("../dist/execution-scope-transform.js");
+  setScopeSourceFiles([fixtureFile, testFile]);
+  assert(
+    transformExecutionScopes(testFile, testText).includes("withTestInfoScope"),
+    "chained CommonJS exported native fixture keeps test callback scope",
+  );
   const reporter = new Reporter({
     title: "project-policy-secret configured title",
     outputDirectory: out,
