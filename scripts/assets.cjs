@@ -57,13 +57,16 @@ for (const file of [
   "playwright-bdd-adapter",
   "playwright-reporter",
   "playwright-config",
+  "execution-scope",
 ])
   fs.writeFileSync(
     "dist/" + file + ".cjs",
     'module.exports=require("./' +
       file +
       '.js")' +
-      (file === "playwright-reporter" ? ".default" : "") +
+      (["playwright-reporter", "playwright-test-adapter"].includes(file)
+        ? ".default"
+        : "") +
       ";\n",
   );
 

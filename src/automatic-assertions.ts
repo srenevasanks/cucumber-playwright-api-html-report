@@ -1,5 +1,6 @@
 import type { APIResponse } from "playwright";
 import { automaticRecorder } from "./auto-runtime.js";
+import { currentRecorderScope, evidenceOwner } from "./runtime-scope.js";
 type Origin = { response: APIResponse; path: string };
 const origins = new WeakMap<object, Origin>();
 /** Keep the real parsed object and response identity; no proxies or payload mutation. */
@@ -35,7 +36,8 @@ export function assertion<R, A, E, T>(
   description: string,
   asyncActual = false,
 ): any {
-  const active = automaticRecorder();
+  const scope = currentRecorderScope();
+  let active = scope?.recorder;
   let response: APIResponse | undefined;
   let subject = path;
   if (root && typeof root === "object") {
@@ -46,6 +48,14 @@ export function assertion<R, A, E, T>(
       response = origin?.response;
       if (origin) subject = origin.path + path.replace(/^\$/, "");
     }
+  }
+  if (active && !scope?.asyncSafe) {
+    const owner = response
+      ? evidenceOwner(response)
+      : root && typeof root === "object"
+        ? evidenceOwner(root)
+        : undefined;
+    if (owner !== active) active = undefined;
   }
   const finish = (actual: Awaited<A>) => {
     const wanted = expected();

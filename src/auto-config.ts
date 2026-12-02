@@ -1,5 +1,6 @@
 import { createRequire } from "node:module";
 import path from "node:path";
+import { randomUUID } from "node:crypto";
 import { writeAutomaticOptions } from "./auto-options.js";
 const require = createRequire(import.meta.url);
 /** Resolve user profiles with Cucumber's documented public API; never load private parser/path modules. */
@@ -10,10 +11,17 @@ export async function configurationFile(
   const { loadConfiguration } = await import("@cucumber/cucumber/api");
   const names: string[] = [];
   const argv = process.argv.slice(2);
-  for (let i = 0; i < argv.length; i++)
+  for (let i = 0; i < argv.length; i++) {
+    if (argv[i] === "--") break;
     if (argv[i] === "--profile" || argv[i] === "-p") names.push(argv[++i]);
     else if (argv[i].startsWith("--profile=")) names.push(argv[i].slice(10));
+    else if (/^-p[^-]/.test(argv[i])) names.push(argv[i].slice(2));
+  }
   if (!names.length) names.push("default");
+  if (new Set(names).size !== names.length)
+    throw Error(
+      "Repeated profile selections are unsupported; no execution evidence was inferred.",
+    );
   const { useConfiguration: base } = await loadConfiguration(
     { file: path.relative(process.cwd(), originalFile), profiles: names },
     { cwd: process.cwd() },
@@ -46,18 +54,23 @@ export async function configurationFile(
     .filter(Boolean)
     .map((t) => "(" + t + ")")
     .join(" and ");
+  const formatterSink = path.posix.join(
+    ".cucumber-api-report",
+    "formatter-" + randomUUID() + ".tmp",
+  );
   const config = {
     ...base,
     require: requirePaths,
     import: imports,
     format: [
       ...(base.format ?? []),
-      "cucumber-playwright-api-html-report/cucumber-formatter",
+      "cucumber-playwright-api-html-report/cucumber-formatter:" + formatterSink,
     ],
     formatOptions: {
       ...base.formatOptions,
       apiReport: {
         ...options,
+        privateFormatterSink: formatterSink,
         outputDirectory: "reports",
         effectiveTagExpression: expression || null,
         tagExpressionSource:

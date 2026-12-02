@@ -8,6 +8,10 @@ import { spawnSync } from "node:child_process";
 import { createInterface } from "node:readline/promises";
 import ts from "typescript";
 import { transformAssertions } from "./assertion-transform.js";
+import {
+  transformExecutionScopes,
+  setScopeSourceFiles,
+} from "./execution-scope-transform.js";
 import { detectFramework, type Framework } from "./framework-detection.js";
 import { cleanupAutomaticOptions } from "./auto-options.js";
 type Change = { file: string; before: string | null; after: string };
@@ -20,7 +24,7 @@ type Entry = {
 type State = {
   version: 1;
   integrationRevision?: number;
-  adapterSchema?: 1;
+  adapterSchema?: 1 | 2;
   framework?: Framework;
   entries: Entry[];
   build: boolean;
@@ -176,7 +180,10 @@ function transform(
   visit(sf);
   for (const e of edits.sort((a, b) => b.start - a.start))
     text = text.slice(0, e.start) + e.value + text.slice(e.end);
-  return transformAssertions(file, text);
+  return transformAssertions(
+    file,
+    framework === "cucumber" ? text : transformExecutionScopes(file, text),
+  );
 }
 async function approve(changes: Change[], doBuild: boolean): Promise<boolean> {
   console.log("Proposed automatic integration (business code is preserved):");
@@ -301,7 +308,7 @@ async function setup(): Promise<void> {
             e.file +
             ". Review before running setup/rollback.",
         );
-    if (state.adapterSchema !== 1 || !state.framework)
+    if (state.adapterSchema !== 2 || !state.framework)
       throw Error(
         "Legacy integration must be rolled back before running setup for the new adapters. Original backups are retained; no files changed.",
       );
@@ -399,7 +406,9 @@ async function setup(): Promise<void> {
       excluded.add(path.resolve(parsed.options.outDir));
   }
   const changes: Change[] = [];
-  for (const file of sources(root, excluded)) {
+  const sourceFiles = sources(root, excluded);
+  if (framework !== "cucumber") setScopeSourceFiles(sourceFiles);
+  for (const file of sourceFiles) {
     if (relative(file) === config) continue;
     const before = fs.readFileSync(file, "utf8");
     // bddgen owns generated files and recreates them each execution.
@@ -437,7 +446,9 @@ async function setup(): Promise<void> {
           setupOptions +
           ")};\n"
       : esm
-        ? "import original from " +
+        ? "export * from " +
+          JSON.stringify(importPath) +
+          ";\nimport original from " +
           JSON.stringify(importPath) +
           ';\nimport {withPlaywrightReport} from "cucumber-playwright-api-html-report/' +
           api +
@@ -446,7 +457,7 @@ async function setup(): Promise<void> {
           JSON.stringify(importPath) +
           ');const {withPlaywrightReport}=require("cucumber-playwright-api-html-report/' +
           api +
-          '");module.exports=withPlaywrightReport(original.default??original);\n';
+          '");module.exports=original.default?{...original,default:withPlaywrightReport(original.default)}:withPlaywrightReport(original);\n';
   const defaultConfig = esm ? "export default {};\n" : "module.exports={};\n";
   changes.push(
     {
@@ -495,7 +506,7 @@ async function setup(): Promise<void> {
   const state: State = {
     version: 1,
     integrationRevision: 2,
-    adapterSchema: 1,
+    adapterSchema: 2,
     framework,
     entries: [],
     build: doBuild,

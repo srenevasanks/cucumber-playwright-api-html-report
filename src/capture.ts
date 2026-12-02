@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { performance } from "node:perf_hooks";
+import { registerEvidenceOwner } from "./runtime-scope.js";
 import type {
   APIRequest,
   APIRequestContext,
@@ -337,6 +338,7 @@ export class EvidenceRecorder {
     try {
       response = await send();
       this.responses.set(response, id);
+      registerEvidenceOwner(response, this);
       return response;
     } catch (error) {
       if (e)

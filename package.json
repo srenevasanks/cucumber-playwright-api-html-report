@@ -88,6 +88,11 @@
       "types": "./dist/cucumber-formatter.d.ts",
       "import": "./dist/cucumber-formatter.js",
       "require": "./dist/cucumber-formatter.cjs"
+    },
+    "./execution-scope": {
+      "types": "./dist/execution-scope.d.ts",
+      "import": "./dist/execution-scope.js",
+      "require": "./dist/execution-scope.cjs"
     }
   },
   "files": [

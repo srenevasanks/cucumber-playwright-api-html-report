@@ -22,6 +22,73 @@ const fs = require("node:fs"),
   const shadow =
     "import {expect} from '@playwright/test'; function unrelated(expect){expect(7).toBe(7)}";
   assert.equal(transformAssertions("shadow.ts", shadow), shadow);
+  const { transformExecutionScopes } =
+    await import("../dist/execution-scope-transform.js");
+  const scoped = transformExecutionScopes(
+    "scope-regression.ts",
+    "import {test} from '@playwright/test'; function unrelated(test){test('plain',()=>42)} test('real',async()=>{});",
+  );
+  assert(
+    scoped.includes("test('plain',()=>42)"),
+    "shadowed ordinary helper remains unchanged",
+  );
+  assert.equal(
+    (scoped.match(/withTestInfoScope/g) || []).length,
+    1,
+    "only the actual public runner binding is scoped",
+  );
+  assert.throws(
+    () =>
+      transformExecutionScopes(
+        "opaque-regression.ts",
+        "import {test} from '@playwright/test'; const callback=async()=>{};test('opaque',callback)",
+      ),
+    /opaque callbacks/,
+  );
+  const bddNamespace = transformExecutionScopes(
+    "bdd-namespace-regression.mjs",
+    "import sdk from 'playwright-bdd'; const {createBdd}=sdk; const {Given}=createBdd(); Given('a step',async({request})=>{await request.get('/real')});",
+  );
+  assert(
+    bddNamespace.includes("withTestInfoScope"),
+    "BDD namespace factory callbacks retain TestInfo scope",
+  );
+  assert(
+    bddNamespace.includes("$testInfo"),
+    "BDD callback requests public TestInfo fixture",
+  );
+  const namespace = transformAssertions(
+    "namespace.ts",
+    "import * as sdk from '@playwright/test';sdk.expect(7).toBe(7)",
+  );
+  assert(namespace.includes("cucumber-playwright-api-html-report/assertions"));
+  const scope = await import("../dist/execution-scope.js");
+  const first = {},
+    second = {},
+    one = {},
+    two = {};
+  scope.enterNativeTest(first, one);
+  scope.enterNativeTest(second, two);
+  let finish;
+  const gate = new Promise((resolve) => {
+    finish = resolve;
+  });
+  const late = scope.withTestInfoScope(first, async () => {
+    assert.equal(scope.nativeScopedRecorder(), one);
+    await gate;
+    return scope.nativeScopedRecorder();
+  });
+  scope.leaveNativeTest(first);
+  await scope.withTestInfoScope(second, async () => {
+    finish();
+    assert.equal(
+      await late,
+      undefined,
+      "closed async test scope cannot borrow the current test recorder",
+    );
+    assert.equal(scope.nativeScopedRecorder(), two);
+  });
+  scope.leaveNativeTest(second);
   const out = fs.mkdtempSync(path.join(os.tmpdir(), "api-report-security-"));
   const reporter = new Reporter({
     title: "project-policy-secret configured title",
@@ -36,6 +103,8 @@ const fs = require("node:fs"),
     location: { file: "project-policy-secret.spec.js", line: 1 },
     parent: { title: "suite" },
     retries: 0,
+    expectedStatus: "failed",
+    outcome: () => "unexpected",
   };
   reporter.onBegin(
     {
@@ -55,7 +124,7 @@ const fs = require("node:fs"),
   reporter.onTestEnd(test, {
     retry: 0,
     workerIndex: 0,
-    status: "failed",
+    status: "timedOut",
     duration: 1,
     startTime: new Date(),
     steps: [],
@@ -140,6 +209,11 @@ const fs = require("node:fs"),
   assert.equal(model.summary.calls, 1);
   assert.equal(model.run.status, "FAILED");
   assert.equal(model.run.started, start.getTime());
+  assert.equal(
+    model.scenarios[0].status,
+    "FAILED",
+    "expected-failure annotation cannot hide a native unexpected timeout",
+  );
   assert.equal(model.scenarios[0].attempts[0].assertions[0].callId, undefined);
   assert(model.scenarios[0].attempts[0].steps.some((s) => s.error));
   assert(model.warnings.includes("Malformed API evidence omitted"));

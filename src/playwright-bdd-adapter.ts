@@ -14,11 +14,12 @@ export const test = instrumentTest(original.test).extend<{
   _apiReportBddMetadata: void;
 }>({
   _apiReportBddMetadata: [
-    async ({ $uri, $tags }, use, info) => {
+    async ({ $uri, $tags, $bddTestData }, use, info) => {
       await info.attach("api-report-bdd-metadata", {
         contentType: "application/vnd.api-report-bdd+json",
         body: JSON.stringify({
           uri: cleanText($uri),
+          line: $bddTestData?.pickleLine,
           tags: $tags.slice(0, 100).map((t) => cleanText(t)),
         }),
       });

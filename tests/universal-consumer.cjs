@@ -134,7 +134,7 @@ async function main() {
     if (native) {
       write(
         "sentinel.cjs",
-        `const fs=require('node:fs');module.exports=class{rows=[];onTestEnd(t,r){this.rows.push({name:t.title,status:r.status,retry:r.retry})}onEnd(){fs.writeFileSync('native-results.json',JSON.stringify(this.rows.sort((a,b)=>(a.name+a.retry).localeCompare(b.name+b.retry))))}}`,
+        `const fs=require('node:fs');module.exports=class{rows=[];onTestEnd(t,r){this.rows.push({t,r})}onEnd(){const rows=this.rows.map(({t,r})=>({name:t.title,status:r.status,retry:r.retry,outcome:t.outcome(),expectedStatus:t.expectedStatus}));fs.writeFileSync('native-results.json',JSON.stringify(rows.sort((a,b)=>(a.name+a.retry).localeCompare(b.name+b.retry))))}}`,
       );
       let config = `{testDir:'./spec',fullyParallel:true,workers:2,retries:1,reporter:[['./sentinel.cjs']],use:{baseURL:${JSON.stringify(base)},extraHTTPHeaders:{authorization:'Bearer client-secret-value'}}}`;
       if (projects)
@@ -155,7 +155,10 @@ async function main() {
         );
         write(
           "spec/api.spec." + extension,
-          imp("{ test, expect }", "@playwright/test") +
+          (!esm && !ts
+            ? "const test=require('@playwright/test');const expect=test.expect;\n"
+            : imp("{ test, expect }", "@playwright/test")) +
+            imp("{ request as sharedRequest }", "@playwright/test") +
             imp("{ isolated }", "../clients/service." + extension) +
             `
 test.beforeEach(async({request})=>{await request.get('/before')});
@@ -168,7 +171,30 @@ test('retry recovery',async({request},info)=>{const r=await request.get('/retry'
 test('assertion failure',async({request})=>{await test.step('investigate value',async()=>{const r=await request.get('/ok');const data=await r.json();expect(data.value).toBe(999)})});
 test('expected failure',async({request})=>{test.fail();const r=await request.get('/expected-failure');const data=await r.json();expect(data.value).toBe(999)});
 test.skip('skipped test',async()=>{});
+test.describe.serial('asynchronous ownership',()=>{
+  let releaseNext${ts ? ": () => void" : ""}=()=>{};
+  const nextStarted=new Promise${ts ? "<void>" : ""}(resolve=>{releaseNext=()=>resolve()});
+  test('owner ends',async({request})=>{const seed=await request.get('/seed');const data=await seed.json();void nextStarted.then(async()=>{expect(data.value).toBe(7);try{await request.get('/orphan')}catch{}})});
+  test('next owner',async({request})=>{releaseNext();await new Promise(resolve=>setTimeout(resolve,25));const r=await request.get('/next');expect(r.status()).toBe(200)});
+});
+test.describe.serial('shared API client',()=>{
+  let shared${ts ? ": import('@playwright/test').APIRequestContext" : ""};
+  test.beforeAll(async()=>{shared=await sharedRequest.newContext({baseURL:${JSON.stringify(base)}})});
+  test.afterAll(async()=>{await shared.dispose()});
+  test('shared BeforeAll context',async()=>{const r=await shared.get('/shared');const data=await r.json();expect(data.value).toBe(7)});
+});
 `,
+        );
+        write(
+          "support/native." + extension,
+          imp("{ test as base }", "@playwright/test") +
+            `${esm || ts ? "export const test=" : "const test=exports.test="}base.extend${ts ? '<{service: import("@playwright/test").APIResponse}>' : ""}({service:async({request},use)=>{const r=await request.get('/fixture');await use(r)}});`,
+        );
+        write(
+          "spec/fixture.spec." + extension,
+          imp("{ test }", "../support/native." + extension) +
+            imp("{ expect }", "@playwright/test") +
+            `test('imported native fixture',async({service})=>{expect(service.status()).toBe(200)});`,
         );
       } else {
         const fixturePath = "support/custom." + extension;
@@ -214,7 +240,7 @@ Then('the value is unexpectedly 999',async({request})=>{const r=await request.ge
       write(
         "cucumber." + (esm ? "mjs" : "cjs"),
         (esm ? "export default async()=> (" : "module.exports=") +
-          `{default:{paths:['features/**/*.feature'],${esm ? "import" : "require"}:['${ts ? "compiled/support" : "support"}/**/*.${ts ? (esm ? "mjs" : "js") : extension}'],parallel:2,retry:1,format:['json:native-results.json']}, smoke:{tags:'@smoke'}}` +
+          `{default:{paths:['features/**/*.feature'],${esm ? "import" : "require"}:['${ts ? "compiled/support" : "support"}/**/*.${ts ? (esm ? "mjs" : "js") : extension}'],parallel:2,retry:1,format:['summary','json:native-results.json']}, smoke:{tags:'@smoke'}}` +
           (esm ? ");" : ";"),
       );
       write(
@@ -279,7 +305,7 @@ After(async function(){if(this.api){await this.api.get('/after');await this.api.
     }
     list();
     const original = snapshot(pristineFiles);
-    async function execute(extra = []) {
+    async function execute(extra = [], expectedExit) {
       if (ts && !native) await run("npm", ["run", "build"]);
       if (ts && native)
         await node(bin("typescript", "bin/tsc"), ["-p", "tsconfig.json"]);
@@ -290,13 +316,31 @@ After(async function(){if(this.api){await this.api.get('/after');await this.api.
         : node(
             bin("@cucumber/cucumber", "bin/cucumber.js"),
             extra,
-            extra.includes("@smoke") ? 0 : 1,
+            expectedExit ?? (extra.includes("@smoke") ? 0 : 1),
           );
     }
-    await execute();
+    const baselineLog = await execute();
+    if (!native)
+      assert(baselineLog.includes("4 scenarios"), "original terminal summary");
     const baseline = JSON.parse(
       fs.readFileSync(path.join(root, "native-results.json"), "utf8"),
     );
+    const profileSelections = [
+      ["--profile", "default", "--profile", "smoke"],
+      ["-pdefault", "-psmoke"],
+    ];
+    const profileBaseline = [];
+    if (!native)
+      for (const selection of profileSelections) {
+        await execute(selection, 0);
+        profileBaseline.push(
+          JSON.parse(
+            fs.readFileSync(path.join(root, "native-results.json"), "utf8"),
+          )
+            .flatMap((f) => f.elements.map((e) => e.name))
+            .sort(),
+        );
+      }
     await run("npm", ["install", "--no-audit", "--no-fund", tar]);
     for (const dep of native
       ? [
@@ -377,7 +421,12 @@ After(async function(){if(this.api){await this.api.get('/after');await this.api.
       ),
       state,
     );
-    await execute();
+    const adaptedLog = await execute();
+    if (!native)
+      assert(
+        adaptedLog.includes("4 scenarios"),
+        "original terminal summary preserved",
+      );
     const after = JSON.parse(
       fs.readFileSync(path.join(root, "native-results.json"), "utf8"),
     );
@@ -430,13 +479,25 @@ After(async function(){if(this.api){await this.api.get('/after');await this.api.
       assertions = attempts.flatMap((a) => a.assertions);
     assert.equal(
       data.scenarios.length,
-      kind === "playwright" ? (projects ? 16 : 8) : 4,
+      kind === "playwright" ? (projects ? 24 : 12) : 4,
     );
     assert.equal(
       new Set(data.scenarios.map((s) => s.id)).size,
       data.scenarios.length,
       "distinct native scenario/project IDs",
     );
+    if (native)
+      for (const scenario of data.scenarios)
+        assert.equal(
+          scenario.status,
+          {
+            expected: "PASSED",
+            flaky: "PASSED",
+            skipped: "SKIPPED",
+            unexpected: "FAILED",
+          }[after.find((row) => row.name === scenario.name).outcome],
+          "native framework outcome is authoritative",
+        );
     if (projects)
       assert(
         data.scenarios.every((s) =>
@@ -469,6 +530,28 @@ After(async function(){if(this.api){await this.api.get('/after');await this.api.
         );
     assert(calls.some((c) => c.response.status === 200));
     assert(calls.some((c) => c.response.body));
+    if (kind === "playwright-bdd") {
+      assert.equal(
+        data.features[0].name,
+        "Real BDD API",
+        "public feature suite title",
+      );
+      assert(
+        data.scenarios.every(
+          (s) =>
+            s.file === "api.feature" && Number.isInteger(s.line) && s.line > 0,
+        ),
+        "public BDD feature source lines",
+      );
+      assert(
+        attempts.some((a) =>
+          a.steps.some(
+            (s) => s.text.startsWith("Then the value") && s.keyword === "",
+          ),
+        ),
+        "public BDD step titles retain one keyword",
+      );
+    }
     for (const secret of [
       "client-secret-value",
       "server-secret-value",
@@ -477,6 +560,38 @@ After(async function(){if(this.api){await this.api.get('/after');await this.api.
     ])
       assert(!html.includes(secret), "secret leaked: " + secret);
     if (kind === "playwright") {
+      assert(
+        !calls.some((c) => c.url.endsWith("/orphan")),
+        "late request from a closed owner must not mix into a later test",
+      );
+      assert(
+        data.scenarios
+          .filter((s) => s.name === "next owner")
+          .every((s) => s.attempts[0].calls.length === 3),
+        "later test contains only its own API calls",
+      );
+      assert(
+        data.scenarios
+          .filter((s) => s.name === "next owner")
+          .every((s) => s.attempts[0].assertions.length === 1),
+        "late assertion does not mix with next test",
+      );
+      assert(
+        data.scenarios
+          .filter((s) => s.name === "shared BeforeAll context")
+          .every((s) =>
+            s.attempts[0].calls.some((c) => c.url.endsWith("/shared")),
+          ),
+        "shared context captured in live TestInfo scope",
+      );
+      assert(
+        data.scenarios
+          .filter((s) => s.name === "imported native fixture")
+          .every((s) =>
+            s.attempts[0].calls.some((c) => c.url.endsWith("/fixture")),
+          ),
+        "local derived fixture callback preserves scope",
+      );
       assert.equal(
         data.scenarios.find((s) => s.name === "expected failure").status,
         "PASSED",
@@ -485,6 +600,24 @@ After(async function(){if(this.api){await this.api.get('/after');await this.api.
         data.scenarios.find((s) => s.name === "expected failure").attempts[0]
           .status,
         "FAILED",
+      );
+      assert.equal(
+        data.scenarios.find((s) => s.name === "expected failure").attempts[0]
+          .willRetry,
+        false,
+        "expected failure must not invent a retry",
+      );
+      assert.equal(
+        data.scenarios.find((s) => s.name === "skipped test").attempts[0]
+          .willRetry,
+        false,
+        "skipped test must not invent a retry",
+      );
+      assert.equal(
+        data.scenarios.find((s) => s.name === "retry recovery").attempts[0]
+          .willRetry,
+        true,
+        "observed retry is retained",
       );
       assert.equal(
         data.scenarios.find((s) => s.name === "retry recovery").attempts.length,
@@ -516,6 +649,19 @@ After(async function(){if(this.api){await this.api.get('/after');await this.api.
       );
     }
     if (kind === "cucumber") {
+      for (const [i, selection] of profileSelections.entries()) {
+        assert(
+          (await execute(selection, 0)).includes("1 scenario"),
+          "profile terminal summary",
+        );
+        assert.deepEqual(
+          model()
+            .data.scenarios.map((s) => s.name)
+            .sort(),
+          profileBaseline[i],
+          "native selected-profile scenarios",
+        );
+      }
       await execute(["--tags", "@smoke"]);
       assert.equal(
         model().data.scenarios.length,

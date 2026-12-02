@@ -1,5 +1,5 @@
 import type { APIRequest, APIRequestContext } from "playwright";
-import { currentRecorder } from "./runtime-scope.js";
+import { currentRecorder, currentRecorderScope } from "./runtime-scope.js";
 import { createCapture, type EvidenceRecorder } from "./capture.js";
 import type { CaptureOptions } from "./safety.js";
 const stateKey = Symbol.for(
@@ -11,7 +11,7 @@ function warn(): void {
   if (!warned) {
     warned = true;
     process.stderr.write(
-      "[cucumber-api-report] HTTP outside an active scenario World is not captured; no association was invented.\n",
+      "[api-report] HTTP outside its owning capture scope is not captured; no association with another test was inferred.\n",
     );
   }
 }
@@ -59,14 +59,20 @@ export function wrapRequest(factory: APIRequest): APIRequest {
         return typeof original === "function"
           ? original.bind(target)
           : original;
-      return async (options: Record<string, any> = {}) =>
-        wrapContext(await target.newContext(options), options);
+      return async (options: Record<string, any> = {}) => {
+        const owner = automaticRecorder();
+        const scope = { owner: owner ? new WeakRef(owner) : undefined };
+        return wrapContext(await target.newContext(options), options, scope);
+      };
     },
   });
 }
 export function wrapContext(
   raw: APIRequestContext,
   defaults: Record<string, any>,
+  scope: { owner?: WeakRef<EvidenceRecorder> } = {
+    owner: automaticRecorder() ? new WeakRef(automaticRecorder()!) : undefined,
+  },
 ): APIRequestContext {
   const methods = new Set([
     "get",
@@ -83,8 +89,12 @@ export function wrapContext(
       if (typeof original !== "function") return original;
       if (!methods.has(String(key))) return original.bind(target);
       return (...args: unknown[]) => {
-        const active = automaticRecorder();
-        if (!active) {
+        const current = currentRecorderScope();
+        const active = current?.recorder;
+        if (
+          !active ||
+          (!current.asyncSafe && scope.owner?.deref() !== active)
+        ) {
           warn();
           return original.apply(target, args);
         }

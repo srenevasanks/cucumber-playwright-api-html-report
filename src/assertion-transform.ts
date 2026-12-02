@@ -10,7 +10,8 @@ export function transformAssertions(file: string, text: string): string {
   const sf = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
   const asserts = new Set<string>(),
     named = new Map<string, string>(),
-    expects = new Set<string>();
+    expects = new Set<string>(),
+    expectNamespaces = new Set<string>();
   function binding(module: string, name: string, imported?: string) {
     if (/^(?:node:)?assert(?:\/strict)?$/.test(module)) {
       if (!imported || ["default", "strict"].includes(imported))
@@ -22,9 +23,11 @@ export function transformAssertions(file: string, text: string): string {
         "@playwright/test",
         "cucumber-playwright-api-html-report/playwright-test",
       ].includes(module) &&
-      imported === "expect"
-    )
-      expects.add(name);
+      (!imported || imported === "default" || imported === "expect")
+    ) {
+      if (imported === "expect") expects.add(name);
+      else expectNamespaces.add(name);
+    }
   }
   function scan(n: ts.Node): void {
     if (ts.isImportDeclaration(n) && ts.isStringLiteral(n.moduleSpecifier)) {
@@ -55,9 +58,39 @@ export function transformAssertions(file: string, text: string): string {
     ts.forEachChild(n, scan);
   }
   scan(sf);
+  function aliases(n: ts.Node): void {
+    if (ts.isVariableDeclaration(n) && n.initializer) {
+      if (
+        ts.isIdentifier(n.name) &&
+        ts.isPropertyAccessExpression(n.initializer) &&
+        n.initializer.name.text === "expect" &&
+        ts.isIdentifier(n.initializer.expression) &&
+        expectNamespaces.has(n.initializer.expression.text)
+      )
+        expects.add(n.name.text);
+      if (
+        ts.isObjectBindingPattern(n.name) &&
+        ts.isIdentifier(n.initializer) &&
+        expectNamespaces.has(n.initializer.text)
+      )
+        for (const b of n.name.elements)
+          if (
+            ts.isIdentifier(b.name) &&
+            (b.propertyName?.getText(sf) ?? b.name.text) === "expect"
+          )
+            expects.add(b.name.text);
+    }
+    ts.forEachChild(n, aliases);
+  }
+  aliases(sf);
   // A text-only transform cannot prove which shadowed binding is called.
   // Preserve the original file instead of attributing unrelated helpers as assertions.
-  const watched = new Set([...asserts, ...named.keys(), ...expects]);
+  const watched = new Set([
+    ...asserts,
+    ...named.keys(),
+    ...expects,
+    ...expectNamespaces,
+  ]);
   const declarations = new Map<string, number>();
   function declared(name: ts.BindingName): void {
     if (ts.isIdentifier(name)) {
@@ -221,8 +254,12 @@ export function transformAssertions(file: string, text: string): string {
           subject = subject.expression;
         if (
           ts.isCallExpression(subject) &&
-          ts.isIdentifier(subject.expression) &&
-          expects.has(subject.expression.text) &&
+          ((ts.isIdentifier(subject.expression) &&
+            expects.has(subject.expression.text)) ||
+            (ts.isPropertyAccessExpression(subject.expression) &&
+              subject.expression.name.text === "expect" &&
+              ts.isIdentifier(subject.expression.expression) &&
+              expectNamespaces.has(subject.expression.expression.text))) &&
           subject.arguments.length === 1
         ) {
           actual = subject.arguments[0];

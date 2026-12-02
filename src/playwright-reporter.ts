@@ -54,6 +54,7 @@ const normalizedHeaders = (value: unknown, options: ReportOptions) =>
         options,
       )
     : "Unavailable or omitted";
+type BddMetadata = { uri: string; tags: string[]; line?: number };
 export default class ApiPlaywrightReporter implements Reporter {
   private suite?: Suite;
   private start = Date.now();
@@ -61,7 +62,7 @@ export default class ApiPlaywrightReporter implements Reporter {
     string,
     {
       test: TestCase;
-      bdd?: { uri: string; tags: string[] };
+      bdd?: BddMetadata;
       attempts: Map<
         number,
         {
@@ -123,7 +124,7 @@ export default class ApiPlaywrightReporter implements Reporter {
       stepMap.set(st, {
         id: test.id + ":" + result.retry + ":step:" + i,
         text: cleanText(st.title, this.options),
-        keyword: /^(Given|When|Then|And|But)\b/.exec(st.title)?.[0] ?? "",
+        keyword: "", // Public native titles already include any BDD keyword.
         semantic: "",
         kind: st.category === "hook" ? "hook" : "step",
         phase: st.category === "hook" ? "PLAYWRIGHT_HOOK" : "PLAYWRIGHT_STEP",
@@ -348,7 +349,7 @@ export default class ApiPlaywrightReporter implements Reporter {
     const row: {
       test: TestCase;
       attempts: Map<number, any>;
-      bdd?: { uri: string; tags: string[] };
+      bdd?: BddMetadata;
     } = this.results.get(test.id) ?? { test, attempts: new Map() };
     const meta = result.attachments.find(
       (a) => a.contentType === "application/vnd.api-report-bdd+json",
@@ -364,6 +365,7 @@ export default class ApiPlaywrightReporter implements Reporter {
         if (v && typeof v.uri === "string" && Array.isArray(v.tags))
           row.bdd = {
             uri: cleanText(v.uri, this.options),
+            line: Number.isInteger(v.line) && v.line > 0 ? v.line : undefined,
             tags: v.tags
               .slice(0, 100)
               .filter((t: unknown) => typeof t === "string")
@@ -386,6 +388,7 @@ export default class ApiPlaywrightReporter implements Reporter {
     model.adapter = "playwright";
     model.warnings = [
       "Native Playwright suite/step metadata; Gherkin metadata is unavailable unless supplied by the BDD runner.",
+      "Native capture uses the live public TestInfo callback scope. Global work without that scope and work after its test ends are unavailable; no later-test association is inferred.",
       ...new Set(this.errors.slice(0, 200)),
       ...(this.omitted
         ? ["Evidence omitted by attachment or record limits: " + this.omitted]
@@ -417,7 +420,7 @@ export default class ApiPlaywrightReporter implements Reporter {
           duration: r.duration,
           started: r.startTime.getTime(),
           complete: true,
-          willRetry: r.status !== "passed" && number < test.retries,
+          willRetry: rows.has(number + 1),
           steps,
           calls,
           assertions,
@@ -425,13 +428,24 @@ export default class ApiPlaywrightReporter implements Reporter {
         }));
       const latest = attempts.at(-1)!;
       const expectedFailure = test.expectedStatus === "failed";
+      const rawStatus = rows.get(latest.number)!.result.status;
+      const nativeOutcome =
+        typeof test.outcome === "function" ? test.outcome() : undefined;
       const projectName = test.parent.project?.()?.name;
       const outcomeStatus =
-        expectedFailure && latest.status === "FAILED"
-          ? "PASSED"
-          : expectedFailure && latest.status === "PASSED"
-            ? "FAILED"
-            : latest.status;
+        latest.status === "UNKNOWN"
+          ? "UNKNOWN"
+          : nativeOutcome === "skipped"
+            ? "SKIPPED"
+            : nativeOutcome === "unexpected"
+              ? "FAILED"
+              : nativeOutcome === "expected" || nativeOutcome === "flaky"
+                ? "PASSED"
+                : expectedFailure && rawStatus === "failed"
+                  ? "PASSED"
+                  : expectedFailure && rawStatus === "passed"
+                    ? "FAILED"
+                    : latest.status;
       const s: Scenario = {
         id: test.id,
         name: cleanText(test.title, this.options),
@@ -441,12 +455,12 @@ export default class ApiPlaywrightReporter implements Reporter {
             : "") +
           (expectedFailure
             ? "Native expected status: failed. Actual attempt status: " +
-              latest.status +
+              rawStatus +
               ". Assertion evidence retains its real PASS/FAIL result."
             : ""),
         featureId,
         file: cleanText(path.basename(file), this.options),
-        line: test.location.line,
+        line: bdd ? bdd.line : test.location.line,
         tags: (bdd?.tags ?? test.tags ?? []).map((v) =>
           cleanText(v, this.options),
         ),
@@ -455,13 +469,18 @@ export default class ApiPlaywrightReporter implements Reporter {
         attempts,
       };
       model.scenarios.push(s);
+      let featureTitle = path.basename(file);
+      if (bdd)
+        for (
+          let parent: Suite | undefined = test.parent;
+          parent;
+          parent = parent.parent
+        )
+          if (parent.type === "describe") featureTitle = parent.title;
       if (!model.features.some((f) => f.id === featureId))
         model.features.push({
           id: featureId,
-          name: cleanText(
-            test.parent.title || path.basename(file),
-            this.options,
-          ),
+          name: cleanText(featureTitle, this.options),
           description: "Native framework suite/file",
           tags: [],
           file: cleanText(path.basename(file), this.options),

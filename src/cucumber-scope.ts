@@ -5,4 +5,4 @@ const key = Symbol.for("cucumber-playwright-api-html-report.capture-state.v1");
 registerRecorderProvider(() => {
   const state = (currentWorld as any)[key];
   return state?.active ? (state.recorder as EvidenceRecorder) : undefined;
-});
+}, true);

@@ -1,13 +1,20 @@
 import type { TestInfo } from "@playwright/test";
-import { createCapture, type EvidenceRecorder } from "./capture.js";
-import { registerRecorderProvider } from "./runtime-scope.js";
+import { createCapture } from "./capture.js";
+import {
+  registerRecorderProvider,
+  registerEvidenceOwner,
+} from "./runtime-scope.js";
 import { wrapContext } from "./auto-runtime.js";
-const recorders = new WeakMap<TestInfo, EvidenceRecorder>();
+import {
+  enterNativeTest,
+  leaveNativeTest,
+  nativeScopedRecorder,
+} from "./execution-scope.js";
+registerRecorderProvider(nativeScopedRecorder, true);
 /** All integration uses public TestType.extend, test.info and TestInfo.attach. */
 export function instrumentTest<T extends { extend: any; info: () => TestInfo }>(
   base: T,
 ): T {
-  registerRecorderProvider(() => recorders.get(base.info()));
   return base.extend({
     _apiReportEvidence: [
       async ({}, use: () => Promise<void>, info: TestInfo) => {
@@ -27,12 +34,13 @@ export function instrumentTest<T extends { extend: any; info: () => TestInfo }>(
             return promise;
           },
         });
-        recorders.set(info, recorder);
+        enterNativeTest(info, recorder);
+        registerEvidenceOwner(info, recorder);
         try {
           await use();
         } finally {
           await Promise.all(pending);
-          recorders.delete(info);
+          leaveNativeTest(info);
         }
       },
       { auto: true },
