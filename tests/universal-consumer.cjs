@@ -342,6 +342,18 @@ After(async function(){if(this.api){await this.api.get('/after');await this.api.
       assert(
         !fs.existsSync(path.join(root, ".cucumber-api-report/active.json")),
       );
+      if (!native) {
+        write("cucumber.json", "{}");
+        assert(
+          (await cli(["setup", "--framework", kind, "--yes"], 1)).includes(
+            "JSON/YAML",
+          ),
+        );
+        fs.unlinkSync(path.join(root, "cucumber.json"));
+        assert(
+          !fs.existsSync(path.join(root, ".cucumber-api-report/active.json")),
+        );
+      }
       write(config, saved);
     }
     await cli(["setup", "--framework", kind, "--dry-run"]);
@@ -594,6 +606,21 @@ After(async function(){if(this.api){await this.api.get('/after');await this.api.
         (e) => e.backup && e.file.startsWith(native ? "spec" : "support"),
       ) ?? JSON.parse(state).entries.find((e) => e.backup);
     const applied = fs.readFileSync(path.join(root, managed.file), "utf8");
+    const backupFile = path.join(root, ".cucumber-api-report", managed.backup);
+    const backupBytes = fs.readFileSync(backupFile);
+    fs.appendFileSync(backupFile, "\n// corrupted backup\n");
+    assert((await cli(["rollback", "--yes"], 1)).includes("Backup integrity"));
+    assert.equal(
+      fs.readFileSync(path.join(root, managed.file), "utf8"),
+      applied,
+    );
+    fs.writeFileSync(backupFile, backupBytes);
+    const escaped = JSON.parse(state);
+    escaped.entries.find((e) => e.file === managed.file).backup =
+      "../package.json";
+    write(".cucumber-api-report/active.json", JSON.stringify(escaped));
+    assert((await cli(["rollback", "--yes"], 1)).includes("Backup integrity"));
+    write(".cucumber-api-report/active.json", state);
     write(managed.file, applied + "\n// consumer edit after setup\n");
     await cli(["rollback", "--yes"], 1);
     assert(

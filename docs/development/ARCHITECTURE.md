@@ -29,6 +29,7 @@ The CI matrix is a finite set of candidate combinations, not a promise about eve
 ## Explicit current exclusions
 
 - Arbitrary custom clients or runtime dependency injection not represented by recognized source imports.
+- JSON/YAML Cucumber configuration and custom default-support discovery without explicit support paths are refused. The tested setup configurations are CJS/MJS; runner-specific TypeScript configuration styles beyond the matrix are not claimed verified.
 - Cucumber distributed stream merging across independent runs; native Playwright blob merging is the implemented distributed route.
 - Automatic API capture in global/worker hooks without an active public World/TestInfo capture scope. Native runner diagnostics are retained; unavailable HTTP evidence is not synthesized.
 - Source operand capture for arbitrary matchers, soft/poll assertions, shadowed bindings and precompiled dependencies.

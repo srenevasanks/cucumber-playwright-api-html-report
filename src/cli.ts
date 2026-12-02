@@ -58,7 +58,25 @@ function build(): void {
   );
   if (r.status !== 0) throw Error("Existing TypeScript build failed");
 }
+function validateBackups(state: State): void {
+  // Validate the whole restore set before approval output or the first write.
+  for (const e of state.entries)
+    if (e.backup) {
+      const file = path.resolve(stateDir, e.backup);
+      if (
+        !file.startsWith(stateDir + path.sep) ||
+        !fs.existsSync(file) ||
+        fs.lstatSync(file).isSymbolicLink() ||
+        !fs.realpathSync(file).startsWith(stateDir + path.sep) ||
+        hash(fs.readFileSync(file, "utf8")) !== e.before
+      )
+        throw Error(
+          "Backup integrity check failed. No files restored; existing source and backups retained.",
+        );
+    }
+}
 function restore(state: State): void {
+  validateBackups(state);
   for (const e of state.entries) {
     const f = path.join(root, e.file);
     if (e.backup)
@@ -272,6 +290,7 @@ async function upgradeAssertions(previous: State): Promise<void> {
 async function setup(): Promise<void> {
   if (fs.existsSync(active)) {
     const state = JSON.parse(fs.readFileSync(active, "utf8")) as State;
+    validateBackups(state);
     for (const e of state.entries)
       if (
         !fs.existsSync(path.join(root, e.file)) ||
@@ -317,6 +336,16 @@ async function setup(): Promise<void> {
       version +
       "; existing dependencies will not be upgraded.",
   );
+  if (
+    framework === "cucumber" &&
+    requested < 0 &&
+    ["cucumber.json", "cucumber.yaml", "cucumber.yml"].some((file) =>
+      fs.existsSync(path.join(root, file)),
+    )
+  )
+    throw Error(
+      "Existing JSON/YAML Cucumber configuration cannot be safely wrapped by this adapter. No files changed.",
+    );
   const candidates =
     framework !== "cucumber"
       ? [
@@ -542,6 +571,7 @@ async function rollback(): Promise<void> {
     return;
   }
   const state = JSON.parse(fs.readFileSync(active, "utf8")) as State;
+  validateBackups(state);
   for (const e of state.entries)
     if (
       !fs.existsSync(path.join(root, e.file)) ||
