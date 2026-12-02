@@ -106,8 +106,6 @@ jobs:
       VERIFY_MODULE: ${{ matrix.adapter.module }}
       VERIFY_CUSTOM: ${{ matrix.adapter.custom }}
       VERIFY_SHARDS: "1"
-      VERIFY_RESULTS: ${{ runner.temp }}/verification.json
-      VERIFY_ACCEPTANCE: ${{ runner.temp }}/acceptance
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
@@ -124,6 +122,9 @@ jobs:
           npm pack --pack-destination "$RUNNER_TEMP/package"
       - name: Baseline, setup, real execution, merge, idempotence and rollback
         shell: bash
+        env:
+          VERIFY_RESULTS: ${{ runner.temp }}/verification.json
+          VERIFY_ACCEPTANCE: ${{ runner.temp }}/acceptance
         run: node tests/universal-consumer.cjs "$RUNNER_TEMP/package/cucumber-playwright-api-html-report-1.0.1.tgz"
       - name: Offline browser investigation
         shell: bash
