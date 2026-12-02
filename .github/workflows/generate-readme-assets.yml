@@ -1,0 +1,56 @@
+name: Build public README example assets
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/generate-readme-assets.yml
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  generate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: true
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.11.1'
+          cache: npm
+      - name: Install package dependencies and Chromium
+        run: |
+          npm ci
+          npm exec -- playwright install chromium
+      - name: Build reporter and pack actual installable archive
+        run: |
+          npm run build
+          mkdir -p "$RUNNER_TEMP/npm-package"
+          npm pack --pack-destination "$RUNNER_TEMP/npm-package"
+      - name: Re-run independent API fixture to produce verified real report
+        run: |
+          TARBALL=$(find "$RUNNER_TEMP/npm-package" -maxdepth 1 -name '*.tgz' -print -quit)
+          test -n "$TARBALL"
+          npm run verify:independent -- --tarball "$TARBALL" --work "$RUNNER_TEMP/public-example-verification" --acceptance "$RUNNER_TEMP/public-example-acceptance"
+      - name: Generate sanitized public sample and genuine screenshots
+        run: |
+          set -euo pipefail
+          test "$(find "$RUNNER_TEMP/public-example-acceptance" -maxdepth 1 -name '*.html' | wc -l)" -eq 1
+          mkdir -p docs/images
+          cp "$RUNNER_TEMP/public-example-acceptance/"*.html docs/sample-report.html
+          node scripts/generate-readme-screenshots.cjs docs/sample-report.html docs/images
+          test -s docs/sample-report.html
+          for asset in dashboard request response assertions; do test -s "docs/images/$asset.png"; done
+      - name: Publish reviewed synthetic sample assets to repository
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/sample-report.html docs/images/dashboard.png docs/images/request.png docs/images/response.png docs/images/assertions.png
+          if git diff --cached --quiet; then
+            echo "Sample assets unchanged."
+          else
+            git commit -m "docs: add real synthetic API HTML sample and screenshots"
+            git push origin HEAD:main
+          fi
