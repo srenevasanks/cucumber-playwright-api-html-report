@@ -24,6 +24,7 @@ const fs = require("node:fs"),
   assert.equal(transformAssertions("shadow.ts", shadow), shadow);
   const out = fs.mkdtempSync(path.join(os.tmpdir(), "api-report-security-"));
   const reporter = new Reporter({
+    title: "project-policy-secret configured title",
     outputDirectory: out,
     maxRecords: 2,
     maxEvidenceBytes: 65536,
@@ -32,7 +33,7 @@ const fs = require("node:fs"),
     id: "test",
     title: "project-policy-secret failure without named step",
     tags: [],
-    location: { file: "test.spec.js", line: 1 },
+    location: { file: "project-policy-secret.spec.js", line: 1 },
     parent: { title: "suite" },
     retries: 0,
   };
@@ -100,10 +101,17 @@ const fs = require("node:fs"),
         untrusted: "extra-secret",
       }),
       { name: "malformed", contentType: MIME, body: Buffer.from("{") },
+      attachment({
+        schema: "cucumber-playwright-evidence",
+        version: 1,
+        kind: "warning",
+        message: "Evidence attachment exceeded limit",
+      }),
       { name: "oversized", contentType: MIME, body: Buffer.alloc(70000, 32) },
     ],
   });
-  reporter.onEnd({ status: "failed", duration: 1 });
+  const start = new Date("2026-01-01T00:00:00Z");
+  reporter.onEnd({ status: "timedout", duration: 1, startTime: start });
   const html = fs.readFileSync(
     path.join(
       out,
@@ -130,9 +138,12 @@ const fs = require("node:fs"),
       .split("</script>")[0],
   );
   assert.equal(model.summary.calls, 1);
+  assert.equal(model.run.status, "FAILED");
+  assert.equal(model.run.started, start.getTime());
   assert.equal(model.scenarios[0].attempts[0].assertions[0].callId, undefined);
   assert(model.scenarios[0].attempts[0].steps.some((s) => s.error));
   assert(model.warnings.includes("Malformed API evidence omitted"));
+  assert(model.warnings.some((w) => w.includes("Capture limits")));
   console.log(
     "Native attachment validation, limits, second-pass redaction, unlinked assertions, error privacy, shadowed bindings: PASSED",
   );

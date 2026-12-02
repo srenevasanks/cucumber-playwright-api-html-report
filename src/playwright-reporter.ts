@@ -34,6 +34,7 @@ const status = (s: string) =>
     passed: "PASSED",
     failed: "FAILED",
     timedOut: "FAILED",
+    timedout: "FAILED",
     skipped: "SKIPPED",
     interrupted: "UNKNOWN",
   })[s] ?? "UNKNOWN";
@@ -126,7 +127,9 @@ export default class ApiPlaywrightReporter implements Reporter {
         semantic: "",
         kind: st.category === "hook" ? "hook" : "step",
         phase: st.category === "hook" ? "PLAYWRIGHT_HOOK" : "PLAYWRIGHT_STEP",
-        sourceFile: st.location ? path.basename(st.location.file) : undefined,
+        sourceFile: st.location
+          ? cleanText(path.basename(st.location.file), this.options)
+          : undefined,
         sourceLine: st.location?.line,
         status: st.error ? "FAILED" : "PASSED",
         duration: st.duration,
@@ -217,7 +220,7 @@ export default class ApiPlaywrightReporter implements Reporter {
           }
           if (!assertionRecords.some((r) => r.value.id === v.id))
             assertionRecords.push({ value: v, owner });
-        } else if (v.kind === "capture-warning")
+        } else if (v.kind === "capture-warning" || v.kind === "warning")
           this.errors.push(
             "Capture limits or an unavailable request omitted evidence",
           );
@@ -373,6 +376,11 @@ export default class ApiPlaywrightReporter implements Reporter {
     this.results.set(test.id, row);
   }
   onEnd(result: FullResult) {
+    if (
+      result.startTime instanceof Date &&
+      Number.isFinite(result.startTime.getTime())
+    )
+      this.start = result.startTime.getTime();
     // Start from the common schema defaults, never fabricate Cucumber envelopes.
     const model: ExecutionModel = new MessageCollector(this.options).finish();
     model.adapter = "playwright";
@@ -437,7 +445,7 @@ export default class ApiPlaywrightReporter implements Reporter {
               ". Assertion evidence retains its real PASS/FAIL result."
             : ""),
         featureId,
-        file: path.basename(file),
+        file: cleanText(path.basename(file), this.options),
         line: test.location.line,
         tags: (bdd?.tags ?? test.tags ?? []).map((v) =>
           cleanText(v, this.options),
@@ -456,7 +464,7 @@ export default class ApiPlaywrightReporter implements Reporter {
           ),
           description: "Native framework suite/file",
           tags: [],
-          file: path.basename(file),
+          file: cleanText(path.basename(file), this.options),
           duration: 0,
           scenarios: 0,
           outcomes: {},
@@ -473,7 +481,7 @@ export default class ApiPlaywrightReporter implements Reporter {
           name: cleanText(test.title, this.options),
           description: "",
           featureId,
-          file: path.basename(test.location.file),
+          file: cleanText(path.basename(test.location.file), this.options),
           tags: [],
           status: "UNKNOWN",
           retried: false,
@@ -482,10 +490,10 @@ export default class ApiPlaywrightReporter implements Reporter {
         if (!model.features.some((f) => f.id === featureId))
           model.features.push({
             id: featureId,
-            name: path.basename(test.location.file),
+            name: cleanText(path.basename(test.location.file), this.options),
             description: "Test did not produce an attempt",
             tags: [],
-            file: path.basename(test.location.file),
+            file: cleanText(path.basename(test.location.file), this.options),
             duration: 0,
             scenarios: 0,
             outcomes: {},
@@ -541,6 +549,13 @@ export default class ApiPlaywrightReporter implements Reporter {
     }
     if (model.features.some((f) => /\.feature\./.test(f.file)))
       model.adapter = "playwright-bdd";
+    model.title = cleanText(
+      this.options.title ??
+        (model.adapter === "playwright-bdd"
+          ? "Playwright-BDD API Report"
+          : "Playwright API Report"),
+      this.options,
+    );
     const identity = executionIdentity(
       null,
       "Native Playwright Reporter API",

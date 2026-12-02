@@ -5,7 +5,27 @@ export function renderReport(model: ExecutionModel): string {
     .replace(/</g, "\\u003c")
     .replace(/\u2028/g, "\\u2028")
     .replace(/\u2029/g, "\\u2029");
-  return fs
-    .readFileSync(new URL("./report.html", import.meta.url), "utf8")
-    .replace("/*REPORT_DATA*/", () => json);
+  let template = fs.readFileSync(
+    new URL("./report.html", import.meta.url),
+    "utf8",
+  );
+  if (model.adapter !== "cucumber") {
+    // Adapter terminology only: preserve approved markup, styles and interaction code.
+    template = template
+      .replaceAll("Gherkin", "Framework")
+      .replaceAll("Scenario durations · sum", "Measured step scopes · sum")
+      .replaceAll("Other Cucumber status", "Other framework status")
+      .replaceAll(
+        "Cucumber Messages are authoritative",
+        "Native Playwright results are authoritative",
+      )
+      .replaceAll("Cucumber source step failure:", "Source step failure:")
+      .replaceAll(
+        "Cucumber Playwright API HTML Report",
+        model.adapter === "playwright-bdd"
+          ? "Playwright-BDD API HTML Report"
+          : "Playwright API HTML Report",
+      );
+  }
+  return template.replace("/*REPORT_DATA*/", () => json);
 }

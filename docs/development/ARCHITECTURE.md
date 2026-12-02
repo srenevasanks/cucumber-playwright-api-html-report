@@ -10,6 +10,7 @@ This development branch is not a new npm release. The public README and approved
 - `playwright-bdd-adapter` extends the BDD test, preserves custom fixtures, and uses public `importTestFrom` generation options. Generated test files remain owned by bddgen. Public `$uri`/`$tags` fixtures provide available feature metadata.
 - `playwright-reporter` reads public TestResult/TestStep attachments and parents, native test IDs, retry indexes, worker identity and statuses. Calls belong to the owning named step/hook or an explicitly labeled test-body fallback. Public blob/merge-reports replay is the native distributed path; attachment files are read with byte limits on replay.
 - All adapters write the existing common execution model through the unchanged renderer. One current execution HTML is retained; previous executions follow the existing archive policy. Independent temporary consumer reports do not enter user-facing deliverables.
+- The approved template, CSS and viewer source remain byte-identical. The common renderer substitutes framework-specific wording for native reports so they do not claim Cucumber Messages or Gherkin are their execution authority. Native hook/step scope durations are measured public framework scopes, including their hierarchy; their sum is labeled separately from the native wall-clock run duration.
 
 ## Setup and ownership
 

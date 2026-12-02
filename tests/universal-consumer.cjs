@@ -407,6 +407,12 @@ After(async function(){if(this.api){await this.api.get('/after');await this.api.
       assert(hooks.every((s) => s.result.status === "passed"));
     }
     let { data, html } = model();
+    if (native) {
+      assert(html.includes("Native Playwright results are authoritative"));
+      assert(!html.includes("Cucumber Messages are authoritative"));
+      assert(!html.includes("Gherkin steps"));
+      assert(!html.includes("Cucumber source step failure:"));
+    }
     const attempts = data.scenarios.flatMap((s) => s.attempts),
       calls = attempts.flatMap((a) => a.calls),
       assertions = attempts.flatMap((a) => a.assertions);
@@ -536,6 +542,15 @@ After(async function(){if(this.api){await this.api.get('/after');await this.api.
         0,
       );
       const merged = model().data;
+      assert(
+        merged.run.started <=
+          Math.min(
+            ...merged.scenarios.flatMap((s) =>
+              s.attempts.map((a) => a.started),
+            ),
+          ),
+        "merge uses original native execution start",
+      );
       assert.equal(
         merged.run.status,
         "FAILED",
