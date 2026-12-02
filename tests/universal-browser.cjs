@@ -71,10 +71,14 @@ const { pathToFileURL } = require("node:url");
     await link.click();
     await page.locator("#details").waitFor({ state: "visible" });
     if (selected.failed) {
-      assert(await page.locator("#dialogAlert").isVisible());
+      assert.equal(
+        await page.locator("#requestTab").getAttribute("aria-selected"),
+        "true",
+      );
       await page.locator("#assertionsTab").click();
       const evidence = await page.locator("#assertionsPanel").innerText();
       assert(evidence.includes("999") && evidence.includes("7"));
+      assert(evidence.includes("FAIL"));
       await page.locator("#responseTab").click();
       assert(
         (await page.locator("#responsePanel").innerText()).includes(
