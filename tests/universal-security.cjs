@@ -7,6 +7,18 @@ const fs = require("node:fs"),
   const { MIME } = await import("../dist/capture.js");
   const { transformAssertions } =
     await import("../dist/assertion-transform.js");
+  const bdd = await import("../dist/playwright-bdd-adapter.js");
+  assert.equal(
+    bdd.default.createBdd,
+    bdd.createBdd,
+    "BDD default namespace preserves the instrumented API",
+  );
+  const cucumber = await import("../dist/cucumber-adapter.js");
+  assert.equal(
+    require("../dist/cucumber-adapter.cjs").setWorldConstructor,
+    cucumber.setWorldConstructor,
+    "CommonJS custom World keeps the public wrapper",
+  );
   const shadow =
     "import {expect} from '@playwright/test'; function unrelated(expect){expect(7).toBe(7)}";
   assert.equal(transformAssertions("shadow.ts", shadow), shadow);

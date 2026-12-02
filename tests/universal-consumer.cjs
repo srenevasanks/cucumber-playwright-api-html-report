@@ -23,9 +23,11 @@ const write = (f, s) => {
 };
 const extension = ts ? (esm ? "mts" : "ts") : esm ? "mjs" : "cjs";
 const imp = (names, from) =>
-  esm || ts
-    ? `import ${names} from '${from}';\n`
-    : `const ${names.replace(/ as /g, ": ")}=require('${from}');\n`;
+  esm && from === "playwright-bdd"
+    ? `import BddSdk from '${from}';const ${names.replace(/ as /g, ": ")}=BddSdk;\n`
+    : esm || ts
+      ? `import ${names} from '${from}';\n`
+      : `const ${names.replace(/ as /g, ": ")}=require('${from}');\n`;
 const exported = (s) => (esm ? "export default " + s : "module.exports=" + s);
 async function run(command, args, expected = 0, env = {}) {
   const logname = `${String(run.n++).padStart(2, "0")}-${path.basename(command)}.log`;

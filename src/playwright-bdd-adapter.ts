@@ -43,3 +43,11 @@ export const createBdd: typeof original.createBdd = ((
   custom?: any,
   options?: any,
 ) => original.createBdd(custom ?? test, options)) as typeof original.createBdd;
+// Preserve the SDK's valid ESM default-namespace import as well as named imports.
+export default {
+  ...original,
+  test,
+  createBdd,
+  defineBddConfig,
+  defineBddProject,
+};
