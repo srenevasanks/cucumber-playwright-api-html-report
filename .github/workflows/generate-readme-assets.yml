@@ -52,5 +52,7 @@ jobs:
             echo "Sample assets unchanged."
           else
             git commit -m "docs: add real synthetic API HTML sample and screenshots"
+            git fetch origin main
+            git rebase origin/main
             git push origin HEAD:main
           fi
