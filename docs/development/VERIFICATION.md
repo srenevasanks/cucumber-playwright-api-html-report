@@ -1,90 +1,53 @@
-# Development verification record
+# Verification record
 
-**Active verification:** the hook implementation and expanded 55-job matrix are undergoing a complete new run. Release readiness is NOT YET DECLARED. The 37-job result below is a historical checkpoint and does not cover current hook/configuration changes. Public npm versions and main remain unchanged.
+## Current gate
 
-The timeout cleanup and project-privacy additions require a further full run. Earlier runtime checkpoint: `9b7833e`. Its run: https://github.com/srenevasanks/cucumber-playwright-api-html-report/actions/runs/47045492791 (status must be checked live). The previous expanded run at `2ab740a` exposed a Cucumber 12.2 ESM baseline fixture error, corrected before this run, and one Windows BDD 8 traffic mismatch still under investigation. No failed or unexecuted job is counted as a pass.
+PR #2, `development/universal-api-reporter`. The latest BDD hook ownership correction is being checked locally before a new complete matrix run. Runtime checkpoint `3997c37` completed 53 passing jobs; two macOS jobs were cancelled before obtaining runners, so that run was not a complete pass. Artifact inspection additionally found BDD hooks classified as ordinary steps and SDK-timeout callbacks incorrectly marked passed. Targeted public-span/attachment regressions now cover these issues. Release readiness remains pending. Historical successful runs do not verify later changes. No merge or npm publication has occurred.
 
-## Historical checkpoint: evidence identity
+## Exact compatibility matrix
 
-- Runtime and dependency commit: `621570ce6390e815eb2a9322dd3f1d4baa7e1ec5`.
-- Review PR: https://github.com/srenevasanks/cucumber-playwright-api-html-report/pull/2
-- Final matrix run: https://github.com/srenevasanks/cucumber-playwright-api-html-report/actions/runs/46964481579
-- Final matrix status: **PASSED, 37/37 jobs**: 36 independent packed consumers and one quality job. All 36 artifacts were downloaded and independently checked for exact scenario/attempt/request/assertion totals, setup/idempotence/rollback success, one HTML per execution and absence of the seeded credentials. Each platform has 12 passing consumers.
-- Attempt 1 completed 33 jobs successfully; four macOS jobs never acquired runners. GitHub check annotations reported hosted macOS ARM64 capacity constraints. Rerunning unsuccessful jobs on the same commit completed all four successfully in attempt 2. Cancelled/unexecuted jobs were never counted as passes. A later proposed workflow cancellation was rejected by automatic approval review and was not executed; the final queued job acquired its runner and completed normally. No runtime code was changed during these retries.
-- Local installed consumer tests use the built `.tgz`, not imports from repository runtime source. The fixture generator is `tests/universal-consumer.cjs`; each invocation creates a new standalone project in the operating system temporary directory, installs its actual SDKs, runs its baseline, then installs the reporter tarball.
+Each row is executed on genuine GitHub-hosted Ubuntu 24.04, Windows and macOS, with Node 22.21.1 and 24.11.1: 54 independent consumers plus one quality job. These are exact combinations, not all possible combinations inside peer ranges.
 
-## Exact matrix
+| Framework       | Framework version | Playwright | Source / module       | Configuration / architecture                    |
+| --------------- | ----------------- | ---------- | --------------------- | ----------------------------------------------- |
+| Playwright Test | 1.56.1            | 1.56.1     | JavaScript / CommonJS | Custom client, derived fixture, shared context  |
+| Playwright Test | 1.60.0            | 1.60.0     | JavaScript / ESM      | Static SDK imports, derived fixtures            |
+| Playwright Test | 1.65.1            | 1.65.1     | TypeScript / ESM      | Compiled TypeScript, two native projects        |
+| Cucumber.js     | 12.2.0            | 1.56.1     | JavaScript / ESM      | Native profiles and existing formatters         |
+| Cucumber.js     | 12.4.0            | 1.60.0     | TypeScript / ESM      | YAML object profiles, frozen custom World       |
+| Cucumber.js     | 13.3.0            | 1.65.1     | TypeScript / CommonJS | JSON object profiles, existing TypeScript build |
+| Playwright-BDD  | 8.4.1             | 1.56.1     | TypeScript / CommonJS | Custom BDD TestType and original bddgen         |
+| Playwright-BDD  | 9.0.0             | 1.60.0     | TypeScript / ESM      | Worker and step hooks, fixtures                 |
+| Playwright-BDD  | 9.2.1             | 1.65.1     | JavaScript / ESM      | Namespace SDK import and original bddgen        |
 
-Each row runs on genuine GitHub-hosted `ubuntu-latest`, `windows-latest` and `macos-latest`, under Node 22.21.1 and 24.11.1. This is six exact combinations repeated across three operating systems and two Node versions, not all possible framework/language/module combinations in peer dependency ranges.
+## Independent verification method
 
-| Framework              | SDKs                               | Source/module         | Structure                                                                                  | Scenarios / attempts / calls / assertions |
-| ---------------------- | ---------------------------------- | --------------------- | ------------------------------------------------------------------------------------------ | ----------------------------------------- |
-| Native Playwright Test | Playwright 1.56.1                  | JavaScript / CommonJS | Callable SDK module, custom API client, imported derived fixture, shared BeforeAll context | 12 / 14 / 38 / 15                         |
-| Native Playwright Test | Playwright 1.65.1                  | TypeScript / ESM      | Two native projects; actual TypeScript compilation; custom API client and fixture          | 24 / 28 / 76 / 30                         |
-| Cucumber.js            | Cucumber 12.2.0, Playwright 1.56.1 | JavaScript / ESM      | Existing summary and JSON formatters, multiple/compact profiles                            | 4 / 6 / 14 / 8                            |
-| Cucumber.js            | Cucumber 13.3.0, Playwright 1.65.1 | TypeScript / CommonJS | Existing TypeScript build and custom API client                                            | 4 / 6 / 14 / 8                            |
-| Playwright-BDD         | BDD 8.4.1, Playwright 1.56.1       | TypeScript / CommonJS | Custom BDD TestType fixture and original bddgen command                                    | 4 / 6 / 20 / 12                           |
-| Playwright-BDD         | BDD 9.2.1, Playwright 1.65.1       | JavaScript / ESM      | Default namespace imports and original bddgen command                                      | 4 / 6 / 20 / 10                           |
+`tests/universal-consumer.cjs` and `tests/hooks-consumer.cjs` create fresh projects in OS temporary directories. They install the consumer SDKs and run the original tests/reporters before installing the actual npm tarball. Setup is shown as a dry run, requires approval, preserves dependencies and runner commands, is idempotent, and is rolled back to original source bytes. Native outcomes are compared before and after installation, including deliberate failures. No reporter-specific test edits are made manually after installation.
 
-These consumers deliberately include a genuine failed equality assertion (expected 999, actual 7) and a retry that later passes. Their baseline and installed native outcomes must agree, including the intentional failures. A passing integration job means the reporter preserved those original outcomes; it does not mean every diagnostic scenario passed. Native fixtures additionally contain an expected failure, skip, expected 404 and transport error with no status. No passing scenario is inferred from HTTP status.
+An independent client-invocation log assigns each actual request a UUID before SDK invocation. The real server records and echoes that identity. Captured attempts must match independent invocations exactly once; completed responses must match the server identity and actual body. Only intentionally interrupted/global-timeout executions allow undelivered attempts, which must have no invented status/response assertions.
 
-The retained separate seven-scenario Cucumber fixture is an entirely passing baseline: local Windows verification passed 7/7 before and after installation, 20 API requests, 24 assertions, 14 hooks, 32 steps and 17 later-step assertion links. It verified all 20 request dialogs and sanitized clipboard values offline. This additional fixture is local Windows evidence, not a new cross-platform claim.
+Coverage includes multiple features, outlines, scenarios and steps; parallel/sequential execution; multiple sequential/concurrent calls; retries with two failures then success; failing assertion-only steps; earlier successful steps followed by failure; no-request scenarios; native skip, pending/undefined Cucumber steps, timeouts and Unix SIGINT. HTTP responses and native execution outcomes remain independent.
 
-## What each matrix consumer verifies
+Lifecycle fixtures exercise suite and per-test hooks, Cucumber Before/After/BeforeStep/AfterStep, BDD step/worker hooks, global setup/teardown and returned cleanup, custom test/worker fixtures, callback and asynchronous hooks, failed/skipped/timed-out hooks and late cleanup. Global evidence must not be assigned to a scenario. Unknown completion stays UNKNOWN. Where Cucumber lacks an individual public step-hook result, measured callback completion is labelled separately from the authoritative owning step outcome.
 
-1. Its original runner and original reporters execute before reporter installation. Installation uses only the actual packed npm artifact.
-2. Dry-run changes no files. Missing approval is refused. Approved setup preserves runner commands, dependencies and existing reporters; no manual scenario, step, hook, client or assertion edits are made by the test harness after installation.
-3. The package's own reversible source adaptation and configuration adapter establish capture. Native fixture signatures remain public and recognizable. Recognized equality operands retain their real values and native execution behavior.
-4. Parallel execution, concurrent calls, hooks, retries, expected failures and sequential execution retain native results and per-attempt request ownership. Late asynchronous requests and assertions from a closed test do not enter the next test. Imported CommonJS and ESM fixtures both retain their assertions.
-5. Cucumber profile/tag selections retain the selected scenarios, terminal summary and JSON formatter. A smoke run followed by a full run replaces the current report with the latest selected execution.
-6. Native Playwright consumers generate two actual blob shards and invoke the SDK's public merge-reports command. Merged test/project identities, attempt outcomes, request/assertion counts and original timing are checked.
-7. Exactly one current consolidated HTML exists. Temporary consumer reports stay outside final deliverables. The report contains real API responses, sanitized values, and linked failed assertions.
-8. Setup is idempotent. Rollback refuses modified sources, corrupted backups and escaped backup paths before any restoration, then restores original managed source bytes and removes generated configuration files. Original tests execute again after rollback.
-9. Chromium opens the report from a file URL with no external requests or page errors. Dashboard, Features, Scenarios, Failed, Request/Response/Assertions, sanitized Copy as cURL, Escape, focus and scroll restoration are checked.
+JSONPath/XPath assertions use real response provenance. Shared parsed responses are asserted in later steps and step hooks. Credentials copied into primitive aliases remain redacted within their actual attempt. Synchronous soft equality preserves real native errors. Unsupported operand capture produces an explicit bounded warning rather than fabricated assertion results.
 
-## Quality and security
+Native tests generate and merge two real blob shards with sanitized hook companions. Cucumber distributed stream merging is not implemented. Consecutive smoke/regression profile selections verify the latest selected scenarios and one current HTML. Offline Chromium checks Dashboard, Features, Scenarios, Failed, scenario/global request dialogs, all tabs, sanitized Copy as cURL and Escape/focus/scroll restoration.
 
-Confirmed defects found during this work were corrected and covered by executable regressions:
+## Local current checkpoint
 
-- Cucumber parallel result comparison depended on completion order; the harness now compares scenario/step identities and actual outcomes.
-- Native expected-failure annotations and skips must not invent retries or override unexpected timeouts; public outcomes and observed attempts are authoritative.
-- Public native timing and BDD feature/line metadata are retained rather than fabricated from generation time or outline suite titles.
-- Late promises could inherit a later test through a global current-test lookup; public callback TestInfo scopes now isolate them and tests assert that both late HTTP and assertions are excluded from the next test.
-- CommonJS SDK imports must remain callable, and chained exported custom fixtures must retain callback and assertion ownership; packed consumer checks exercise both forms.
-- BDD ESM namespace destructuring initially lost its factory binding and captured no calls; symbol-aware adaptation and a focused regression now cover that path.
-- Adding a Cucumber formatter on stdout could replace the original terminal formatter; a private empty file sink retains the original terminal output and is removed on completion.
-- Corrupt or escaped rollback backups could be unsafe; the entire restore set is validated before the first restoration, and the independent consumer verifies no source is overwritten on rejection.
+Build, examples/regression profiles, typecheck, lint, full repository formatting and both security suites pass. The dependency audit reports zero advisories at the checked time. The fresh retained independent consumer passes 7/7 scenarios before and after setup, with 20 requests, 24 assertions, all 20 dialogs/clipboard values verified offline, idempotent setup and exact rollback. A separate fresh Cucumber hook diagnostic passes offline browser checks and shows HTTP 200, response value 7 and expected 999/actual 7.
 
-The quality job builds the package and retained examples, type-checks, lints, checks changed-work formatting, executes eight real Cucumber profiles, automatic capture/redaction, attachment security, failure resilience, synthetic volume/performance and packed CommonJS/ESM assertion regressions. Synthetic volume data is explicitly labelled; it is never represented as genuine API execution evidence.
+Approved template SHA-256: `8be72ea760c008d6fcaba9b434e7377c4ac5738b558debef45676058b394368f`.
+Approved CSS SHA-256: `0487445c641f4a0bdf479a7e7fb23556751ca433b686583859c226a6ad76be64`.
+Viewer functional changes reuse the existing components; the approved layout/styles remain unchanged.
 
-The final quality job passed. Its synthetic 1,000-scenario/5,000-call browser check measured approximately 266 ms to load/browse and 18 ms to filter on the Ubuntu Node 24 runner. Those measurements describe that fixture and environment, not a general performance guarantee. Retained packed CommonJS and ESM assertion regressions each captured 14 real calls and 18 assertions across seven scenarios/eight attempts with deliberate failures intact.
+## CI history and boundaries
 
-Local build, types, lint, scoped formatting, npm pack dry-run and actual npm pack pass. Retained real Cucumber profile results include normal 9 scenarios/36 calls, diagnostic 12 scenarios/21 attempts/69 calls, edge 28 scenarios/72 calls, tags 4 scenarios/12 calls, and no-API/global-hook failures. These expected failure profiles are checked against their intended native outcomes.
+The earlier runtime `9b7833e` passed [55/55 jobs](https://github.com/srenevasanks/cucumber-playwright-api-html-report/actions/runs/47045492791). Subsequent timeout-cleanup, privacy, hook ownership and security changes require the current complete run. Superseded runs are retained in Actions history and cancelled/unexecuted jobs are not passes.
 
-Security checks cover bounded/malformed attachment records, omission of unknown fields, second-pass request/response/assertion redaction, diagnostic privacy, unknown assertion call IDs, HTML-safe serialization, real response identity, genuine fetch Request data and body limits. Raw consumer logs are development diagnostics and must not be assumed safe to share. Global work or unsupported assertion operands are not fabricated.
+Ubuntu 26.04 browser dependency installation failed on unavailable font packages. The full Linux matrix is explicitly Ubuntu 24.04; Ubuntu 26.04 browser compatibility is not claimed. Windows force termination is not presented as graceful SIGINT. macOS uses genuine hosted runners, never inferred compatibility.
 
-The full development dependency audit initially reported a critical Windows command-injection advisory in transitive ESLint dependency cross-spawn 7.0.6 (GHSA-ghv9-86vm-4v8m). A targeted compatible lockfile update resolved cross-spawn to **7.1.2**. Both full and production-only npm audit subsequently reported zero advisories. This is an advisory database observation, not a guarantee that no vulnerability exists. No consumer SDK dependency is upgraded by setup.
+Unsupported/unverified boundaries include opaque precompiled/dynamically resolved clients, arbitrary assertion libraries/matchers, async soft/poll operands, unsafe callback/fixture syntax, untested version/configuration combinations, UI/watch/in-process runner reuse and abrupt process kills. Legacy generated setup requires rollback followed by setup; original backups must be retained. See ARCHITECTURE.md for details.
 
-Repository-wide `npm run format:check` still exits 1 for three unchanged pre-existing files: README.md, CHANGELOG.md and scripts/generate-readme-screenshots.cjs. The public README is explicitly frozen by the task. No formatting assertion was weakened, ignored by configuration or claimed passed. Scoped formatting for implementation, new tests, development docs and the new workflow passes.
-
-## Preserved design and review artifacts
-
-Approved source hashes match the pre-implementation inventory:
-
-| File            | SHA-256                                                          |
-| --------------- | ---------------------------------------------------------------- |
-| src/report.html | 8be72ea760c008d6fcaba9b434e7377c4ac5738b558debef45676058b394368f |
-| src/view.css    | 0487445c641f4a0bdf479a7e7fb23556751ca433b686583859c226a6ad76be64 |
-| src/view.js     | 3191034331fe121efb8df0a3cb773164dce6e2f718640e396934c98da63b03e2 |
-
-Only framework-specific wording is substituted in the renderer for native reports, which must not claim Cucumber Messages as their authority. The layout, styles, viewer source and interactions remain unchanged.
-
-The local review directory is `outputs/universal-api-reporter-review-20261202` beside the reporter source project. It contains exactly one `report.html`, the local installable 1.0.1 tarball, verification JSON and three screenshots. This real final native execution has 12 scenarios, 14 attempts, 38 requests and 15 assertions; 10 scenarios pass, one deliberately fails and one is skipped. Open Failed, expand api.spec.cjs, open assertion failure, expand an attempt and investigate value, then select GET /ok. Response shows HTTP 200 and value 7; Assertions shows expected 999, actual 7 and FAIL.
-
-## Exclusions and release recommendation
-
-See ARCHITECTURE.md for the technical boundaries. Opaque/precompiled or computed clients, arbitrary assertion libraries and matchers, callback forms that cannot be safely adapted, browser-created contexts, unscoped global/worker traffic, Cucumber distributed stream merging, missing blob shards, untested configuration styles and untested dependency versions are not claimed supported. JSON/YAML Cucumber setup and unsafe/ambiguous architectures fail preflight. Legacy generated wrappers require rollback/setup. BDD generation must run after setup.
-
-The implemented finite compatibility scope and its automated matrix are **verified and ready for code review**. A universal or production release recommendation remains **BLOCKED**: the full repository formatting gate still fails on the three preserved files, the public installation documentation is intentionally frozen at the current released behavior, and unsupported architectures must remain explicitly excluded. Matrix success does not justify a universal compatibility claim. No npm publication, main merge or release version change has occurred.
-
-The final local tarball SHA-256 is `729c1bc677974e53a30930be5246a60521375f7425980fdd512333dc5f1529e5`. It is a development build retaining version 1.0.1, not a replacement of the registry release. Any commit following the tested runtime commit for this record changes documentation only.
+Public release materials and the final versioned package will be prepared after functional verification succeeds. Existing registry history (`0.0.0-stage`, `1.0.0`, `1.0.1`) remains unchanged. A proposed 2.0.0 general-availability release has not been published.

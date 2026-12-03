@@ -42,7 +42,7 @@ jobs:
           npm pack --pack-destination "$RUNNER_TEMP/assertion-package"
 
           node tests/assertions-automatic.cjs
-          "$RUNNER_TEMP/assertion-package/cucumber-playwright-api-html-report-1.0.1.tgz"
+          "$RUNNER_TEMP/assertion-package/"*.tgz
           "$RUNNER_TEMP/assertion-regression"
   consumers:
     runs-on: ${{ matrix.os }}
@@ -164,14 +164,14 @@ jobs:
           VERIFY_RESULTS: ${{ runner.temp }}/verification.json
           VERIFY_ACCEPTANCE: ${{ runner.temp }}/acceptance
         run: node tests/universal-consumer.cjs
-          "$RUNNER_TEMP/package/cucumber-playwright-api-html-report-1.0.1.tgz"
+          "$RUNNER_TEMP/package/"*.tgz
       - name: Public lifecycle hooks, frozen Worlds, real XML/JSONPath, retries and native failures
         shell: bash
         env:
           HOOK_RESULTS: ${{ runner.temp }}/hook-verification.json
           HOOK_ACCEPTANCE: ${{ runner.temp }}/hooks
         run: node tests/hooks-consumer.cjs
-          "$RUNNER_TEMP/package/cucumber-playwright-api-html-report-1.0.1.tgz"
+          "$RUNNER_TEMP/package/"*.tgz
       - name: Offline browser investigation
         shell: bash
         run: |-

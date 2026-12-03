@@ -236,9 +236,9 @@ for(const name of ['first scenario','second scenario'])test(name,async({local})=
             imp("{ exchange,paths,laterFailure }", "../clients/api." + ext) +
             imp("{ strictEqual }", "node:assert") +
             `
-const {Given,Then,Before,After,BeforeAll,AfterAll,BeforeStep,AfterStep${!bdd.startsWith("8.") ? ",BeforeWorker:setupWorker,AfterWorker:cleanupWorker" : ""}}=createBdd(test);
+const {Given,Then,Before,After,BeforeAll,AfterAll,BeforeStep:setupStep,AfterStep${!bdd.startsWith("8.") ? ",BeforeWorker:setupWorker,AfterWorker:cleanupWorker" : ""}}=createBdd(test);
 ${!bdd.startsWith("8.") ? "setupWorker(async({})=>{await exchange('bdd-worker-before')});cleanupWorker(async({})=>{await exchange('bdd-worker-after')});" : ""}
-BeforeStep(async({})=>{await exchange('bdd-before-step')});AfterStep(async({})=>{await exchange('bdd-after-step')});
+setupStep({timeout:process.env.HOOK_MODE==='steptimeout'?150:5000},async({})=>{await exchange('bdd-before-step');if(process.env.HOOK_MODE==='stepfail')strictEqual(7,999);if(process.env.HOOK_MODE==='stepskip')test.skip();if(process.env.HOOK_MODE==='steptimeout')await new Promise(()=>{})});AfterStep({name:'Verification after-step'},async({})=>{await exchange('bdd-after-step');if(process.env.HOOK_MODE==='stepafterfail')strictEqual(7,999)});
 BeforeAll(async({})=>{await exchange('bdd-before-all');if(process.env.HOOK_MODE==='suitefail')strictEqual(7,999)});AfterAll(async({})=>{await exchange('bdd-after-all')});
 Before(async({$testInfo})=>{await exchange('bdd-before');if(process.env.HOOK_MODE==='retry')strictEqual($testInfo.retry,2);if(process.env.HOOK_MODE==='failed')strictEqual(7,999);if(process.env.HOOK_MODE==='skipped')test.skip();if(process.env.HOOK_MODE==='timeout'){$testInfo.setTimeout(150);await new Promise(()=>{})}});
 After(async({})=>{await exchange('bdd-after');if(process.env.HOOK_MODE==='afterfail')strictEqual(7,999)});Given('a real API exchange',async({local})=>{strictEqual(local,'local');await exchange('bdd-step');await paths()});Then('an assertion-only step',async({})=>{strictEqual(7,7);if(process.env.HOOK_MODE==='latefail'){await laterFailure()}});
@@ -372,6 +372,7 @@ BeforeStep(async function(){await exchange('cucumber-before-step',this)});AfterS
                       "caught",
                       "retry",
                       "skipped",
+                      "stepskip",
                       "suiteskip",
                     ].includes(mode)
                   ? 0
@@ -388,6 +389,7 @@ BeforeStep(async function(){await exchange('cucumber-before-step',this)});AfterS
                       "caught",
                       "retry",
                       "skipped",
+                      "stepskip",
                       "suiteskip",
                     ].includes(mode)
                   ? 0
@@ -480,6 +482,9 @@ BeforeStep(async function(){await exchange('cucumber-before-step',this)});AfterS
               : []),
           ]
         : ["pending", "undefined"]),
+      ...(kind === "playwright-bdd"
+        ? ["stepfail", "steptimeout", "stepskip", "stepafterfail"]
+        : []),
     ];
     const baseline = {};
     const selections = {};
@@ -649,6 +654,96 @@ BeforeStep(async function(){await exchange('cucumber-before-step',this)});AfterS
               h.calls.some((c) => c.id === a.callId),
               "hook assertion owns real response",
             );
+      if (kind === "playwright-bdd")
+        for (const a of data.scenarios.flatMap((s) => s.attempts)) {
+          for (const call of a.calls) {
+            const phase = [
+              ["/bdd-before/", "BDD_BEFORE"],
+              ["/bdd-after/", "BDD_AFTER"],
+              ["/bdd-before-step/", "BDD_BEFORE_STEP"],
+              ["/bdd-after-step/", "BDD_AFTER_STEP"],
+            ].find(([prefix]) =>
+              new URL(call.url).pathname.startsWith(prefix),
+            )?.[1];
+            if (!phase) continue;
+            const owner = a.steps.find((st) =>
+              st.calls.some((c) => c.id === call.id),
+            );
+            assert(
+              owner && owner.kind === "hook" && owner.phase === phase,
+              "every BDD hook request belongs to its actual hook, not the Gherkin body",
+            );
+          }
+          if (mode === "normal")
+            for (const [phase, count] of [
+              ["BDD_BEFORE", 1],
+              ["BDD_AFTER", 1],
+              ["BDD_BEFORE_STEP", 2],
+              ["BDD_AFTER_STEP", 2],
+            ])
+              assert.equal(
+                a.steps.filter(
+                  (st) =>
+                    st.phase === phase &&
+                    st.calls.length === 2 &&
+                    st.assertions.length >= 4,
+                ).length,
+                count,
+                "separate genuine BDD hook executions and assertions",
+              );
+        }
+      if (kind !== "cucumber" && ["skipped", "stepskip"].includes(mode))
+        for (const a of data.scenarios.flatMap((s) => s.attempts)) {
+          const phase =
+            kind === "playwright"
+              ? "BEFORE_EACH"
+              : mode === "stepskip"
+                ? "BDD_BEFORE_STEP"
+                : "BDD_BEFORE";
+          assert(
+            a.steps.some((st) => st.phase === phase && st.status === "SKIPPED"),
+            "public expectedStatus transition identifies the actual skipped hook",
+          );
+          assert(
+            !a.steps.some((st) => st.status === "FAILED"),
+            "native skip propagation is not presented as a hook failure",
+          );
+        }
+      if (kind === "playwright-bdd" && mode === "steptimeout")
+        for (const a of data.scenarios.flatMap((s) => s.attempts)) {
+          assert(
+            a.steps.some(
+              (st) =>
+                st.phase === "BDD_BEFORE_STEP" &&
+                st.status === "UNKNOWN" &&
+                st.duration === null,
+            ),
+            "a callback left unfinished by the SDK timeout is never claimed passed",
+          );
+          assert(
+            a.steps.some((st) => st.kind === "step" && st.status === "FAILED"),
+            "the public owning Gherkin step retains its real timeout failure",
+          );
+        }
+      if (
+        kind === "playwright-bdd" &&
+        ["stepfail", "stepafterfail"].includes(mode)
+      )
+        for (const a of data.scenarios.flatMap((s) => s.attempts))
+          assert(
+            a.steps.some(
+              (st) =>
+                st.phase ===
+                  (mode === "stepfail"
+                    ? "BDD_BEFORE_STEP"
+                    : "BDD_AFTER_STEP") &&
+                st.status === "FAILED" &&
+                st.assertions.some(
+                  (v) => !v.passed && v.expected === 999 && v.actual === 7,
+                ),
+            ),
+            "real failed equality and native failure belong to the same hook",
+          );
       if (mode === "normal") {
         if (kind === "cucumber")
           for (const a of data.scenarios.flatMap((s) => s.attempts)) {

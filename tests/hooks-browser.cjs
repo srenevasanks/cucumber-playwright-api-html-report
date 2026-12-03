@@ -68,10 +68,81 @@ const { pathToFileURL } = require("node:url");
       await page.locator("#details").waitFor({ state: "visible" });
       await page.keyboard.press("Escape");
     }
+    const scoped = await page.evaluate(() => {
+      const d = JSON.parse(document.querySelector("#report-data").textContent);
+      for (const s of d.scenarios)
+        for (const a of s.attempts)
+          for (const h of a.steps
+            .filter((st) => st.kind === "hook")
+            .sort(
+              (a, b) =>
+                Number(b.phase.includes("BEFORE_STEP")) -
+                Number(a.phase.includes("BEFORE_STEP")),
+            )) {
+            const call = h.calls.find(
+              (c) =>
+                c.response.status === 200 &&
+                h.assertions.some((v) => v.callId === c.id),
+            );
+            if (call)
+              return {
+                scenario: s.id,
+                attempt: a.id,
+                hook: h.id,
+                text: h.text,
+                call: call.id,
+              };
+          }
+      return null;
+    });
+    if (scoped) {
+      await page.locator("#scenariosNav").click();
+      await page
+        .locator(".feature-group")
+        .evaluateAll((nodes) => nodes.forEach((n) => (n.open = true)));
+      const scenario = page.locator(
+        `.scenario-card[data-scenario-id=${JSON.stringify(scoped.scenario)}]`,
+      );
+      await scenario.locator(".scenario-summary").click();
+      await scenario.locator(".scenario-content").waitFor();
+      const attempt = scenario.locator(".attempt-select select");
+      if ((await attempt.inputValue()) !== scoped.attempt)
+        await attempt.selectOption(scoped.attempt);
+      assert.equal(await attempt.inputValue(), scoped.attempt);
+      await scenario
+        .locator(".attempt-details,.execution-step")
+        .evaluateAll((nodes) => nodes.forEach((n) => (n.open = true)));
+      const call = scenario.locator(
+        `.call-link[data-call-id=${JSON.stringify(scoped.call)}]`,
+      );
+      assert(
+        (
+          await call.evaluate((n) => n.closest(".execution-step").textContent)
+        ).includes(scoped.text),
+      );
+      await call.scrollIntoViewIfNeeded();
+      await call.focus();
+      const scroll = await page.evaluate(() => scrollY);
+      await call.click();
+      await page.locator("#details").waitFor({ state: "visible" });
+      await page.locator("#responseTab").click();
+      assert(
+        (await page.locator("#responsePanel").innerText()).includes(
+          '"value": 7',
+        ),
+      );
+      await page.locator("#assertionsTab").click();
+      assert(
+        (await page.locator("#assertionsPanel").innerText()).includes("PASS"),
+      );
+      await page.keyboard.press("Escape");
+      assert(await call.evaluate((n) => n === document.activeElement));
+      assert(Math.abs((await page.evaluate(() => scrollY)) - scroll) <= 1);
+    }
     assert.deepEqual(errors, []);
     assert.deepEqual(external, []);
     console.log(
-      "Offline global/worker hook requests, response, real assertions, sanitized cURL, Failed access, Escape/focus/scroll: PASSED",
+      "Offline global/worker and available scenario/step hook requests, response, real assertions, sanitized cURL, Failed access, Escape/focus/scroll: PASSED",
     );
   } finally {
     await browser.close();

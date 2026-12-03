@@ -79,6 +79,26 @@ const fs = require("node:fs"),
   }
   const { transformExecutionScopes } =
     await import("../dist/execution-scope-transform.js");
+  const scopedBdd = transformExecutionScopes(
+    "bdd-hook-scopes.ts",
+    "import {createBdd} from 'playwright-bdd'; const {Before:setup,BeforeStep:before,AfterStep}=createBdd(); setup(async({})=>{}); before({tags:'@smoke'},async({})=>{}); AfterStep({name:'original name'},async({$test:runner})=>{}); createBdd().After(async({})=>{});",
+  );
+  assert(scopedBdd.includes("withBddStepHookScope"));
+  for (const phase of [
+    "BDD_BEFORE",
+    "BDD_BEFORE_STEP",
+    "BDD_AFTER_STEP",
+    "BDD_AFTER",
+  ])
+    assert(
+      scopedBdd.includes('"' + phase + '"'),
+      "BDD binding keeps its actual hook type",
+    );
+  assert(scopedBdd.includes("original name") && scopedBdd.includes("@smoke"));
+  assert(
+    scopedBdd.includes("runner"),
+    "existing public $test alias is retained",
+  );
   const methods = transformExecutionScopes(
     "method-fixtures.ts",
     "import {test} from '@playwright/test';const derived=test.extend({'client':[async({},use)=>{await use('client')},{scope:'worker'}],async local({},use){await use('local')}})",

@@ -387,6 +387,7 @@ export function transformExecutionScopes(file: string, text: string): string {
       intro: ts.Statement[] = [];
     const local = ts.factory.createIdentifier(infoPrefix + index++);
     let info: ts.Expression = local;
+    let bddTest: ts.Expression | undefined;
     if (kind === "bdd" || kind === "worker") {
       const fixtureName = kind === "worker" ? "$workerInfo" : "$testInfo";
       const first = params[0];
@@ -434,6 +435,38 @@ export function transformExecutionScopes(file: string, text: string): string {
               first.initializer,
             )
           : parameter(pattern);
+      }
+      if (scope && /^BDD_(BEFORE_STEP|AFTER_STEP)$/.test(scope.phase)) {
+        const first = params[0];
+        if (!first || !ts.isObjectBindingPattern(first.name))
+          throw Error("BDD hook needs public fixture bindings: " + file);
+        const elements = [...first.name.elements];
+        const existing = elements.find(
+          (b) =>
+            (b.propertyName?.getText(sf) ?? b.name.getText(sf)) === "$test",
+        );
+        if (existing && ts.isIdentifier(existing.name)) bddTest = existing.name;
+        else {
+          if (existing)
+            throw Error("Nested BDD test binding is unsupported: " + file);
+          bddTest = ts.factory.createIdentifier(infoPrefix + index++);
+          elements.push(
+            ts.factory.createBindingElement(
+              undefined,
+              ts.factory.createIdentifier("$test"),
+              bddTest as ts.Identifier,
+            ),
+          );
+          params[0] = ts.factory.updateParameterDeclaration(
+            first,
+            first.modifiers,
+            first.dotDotDotToken,
+            ts.factory.createObjectBindingPattern(elements),
+            first.questionToken,
+            first.type,
+            first.initializer,
+          );
+        }
       }
     } else if (ts.isFunctionExpression(fn) || ts.isMethodDeclaration(fn)) {
       info = ts.factory.createElementAccessExpression(
@@ -519,11 +552,16 @@ export function transformExecutionScopes(file: string, text: string): string {
           ts.factory.createCallExpression(
             ts.factory.createPropertyAccessExpression(
               ts.factory.createIdentifier(alias),
-              kind === "fixture" ? "withFixtureInfoScope" : "withTestInfoScope",
+              bddTest
+                ? "withBddStepHookScope"
+                : kind === "fixture"
+                  ? "withFixtureInfoScope"
+                  : "withTestInfoScope",
             ),
             undefined,
             [
               info,
+              ...(bddTest ? [bddTest] : []),
               ...(fixtureUse && ts.isIdentifier(fixtureUse)
                 ? [ts.factory.createIdentifier(fixtureUse.text)]
                 : []),
@@ -754,7 +792,12 @@ export function transformExecutionScopes(file: string, text: string): string {
                   name: p[0],
                   phase: p[0] === "beforeAll" ? "BEFORE_ALL" : "AFTER_ALL",
                 }
-              : undefined,
+              : p?.[0] === "beforeEach" || p?.[0] === "afterEach"
+                ? {
+                    name: p[0],
+                    phase: p[0] === "beforeEach" ? "BEFORE_EACH" : "AFTER_EACH",
+                  }
+                : undefined,
           );
         else if (
           last &&
@@ -787,15 +830,41 @@ export function transformExecutionScopes(file: string, text: string): string {
             n.arguments.at(-1),
             worker ? "worker" : "bdd",
             true,
-            worker ? { name: hookName, phase: "BDD_WORKER_HOOK" } : undefined,
+            worker
+              ? { name: hookName, phase: "BDD_WORKER_HOOK" }
+              : /^(Before|After|BeforeStep|AfterStep)$/.test(hookName)
+                ? {
+                    name: hookName,
+                    phase:
+                      "BDD_" + hookName.replace(/Step$/, "_STEP").toUpperCase(),
+                  }
+                : undefined,
           );
         } else if (
           ts.isPropertyAccessExpression(n.expression) &&
           ts.isCallExpression(n.expression.expression) &&
           isFactory(n.expression.expression.expression) &&
           stepNames.has(n.expression.name.text)
-        )
-          inline(n.arguments.at(-1), "bdd");
+        ) {
+          const hookName = n.expression.name.text;
+          const worker = /^(BeforeAll|AfterAll|BeforeWorker|AfterWorker)$/.test(
+            hookName,
+          );
+          inline(
+            n.arguments.at(-1),
+            worker ? "worker" : "bdd",
+            true,
+            worker
+              ? { name: hookName, phase: "BDD_WORKER_HOOK" }
+              : /^(Before|After|BeforeStep|AfterStep)$/.test(hookName)
+                ? {
+                    name: hookName,
+                    phase:
+                      "BDD_" + hookName.replace(/Step$/, "_STEP").toUpperCase(),
+                  }
+                : undefined,
+          );
+        }
       }
     }
     ts.forEachChild(n, visit);

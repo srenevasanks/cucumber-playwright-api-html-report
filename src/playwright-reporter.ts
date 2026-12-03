@@ -113,9 +113,13 @@ export default class ApiPlaywrightReporter implements Reporter {
           ? cleanText(path.basename(st.location.file), this.options)
           : undefined,
         sourceLine: st.location?.line,
-        status: st.error ? "FAILED" : "PASSED",
-        duration: st.duration,
-        error: st.error ? safeError(st.error, this.options) : undefined,
+        status: st.error ? "FAILED" : st.duration < 0 ? "UNKNOWN" : "PASSED",
+        duration: st.duration < 0 ? null : st.duration,
+        error: st.error
+          ? safeError(st.error, this.options)
+          : st.duration < 0
+            ? "Callback did not complete. The owning native step/test retains its actual outcome."
+            : undefined,
         calls: [],
         assertions: [],
         attachments: [],
@@ -178,6 +182,59 @@ export default class ApiPlaywrightReporter implements Reporter {
       const owner = parent ? stepMap.get(parent)! : root;
       for (const att of st.attachments ?? []) ownerByName.set(att.name, owner);
     }
+    for (const att of result.attachments)
+      if (att.contentType === "application/vnd.api-report-callback-hook+json")
+        try {
+          const body =
+            att.body ??
+            (att.path && fs.statSync(att.path).size <= 1024
+              ? fs.readFileSync(att.path)
+              : undefined);
+          const value =
+            body && body.length <= 1024 && JSON.parse(body.toString());
+          const owner = ownerByName.get(
+            typeof value?.owner === "string" ? value.owner : att.name,
+          );
+          if (
+            owner &&
+            typeof value?.phase === "string" &&
+            /^(BDD_(BEFORE|AFTER)(_STEP)?|BEFORE_EACH|AFTER_EACH)$/.test(
+              value.phase,
+            )
+          ) {
+            owner.kind = "hook";
+            owner.phase = value.phase;
+            if (value.status === "SKIPPED" && typeof value.owner === "string") {
+              owner.status = "SKIPPED";
+              owner.error = undefined;
+              const native = [...stepMap].find(
+                ([, step]) => step === owner,
+              )?.[0];
+              for (
+                let ancestor = native?.parent;
+                ancestor;
+                ancestor = ancestor.parent
+              ) {
+                const step = stepMap.get(ancestor);
+                if (
+                  step &&
+                  native?.error &&
+                  ancestor.error &&
+                  ancestor.error.message === native.error.message &&
+                  ancestor.error.stack === native.error.stack
+                ) {
+                  step.status = "SKIPPED";
+                  step.error = undefined;
+                }
+              }
+            }
+          } else
+            this.errors.push(
+              "Hook owner unavailable; native step association retained.",
+            );
+        } catch {
+          this.errors.push("Hook metadata unavailable.");
+        }
     for (const att of result.attachments)
       if (att.contentType === "application/vnd.api-report-scope+json")
         try {
