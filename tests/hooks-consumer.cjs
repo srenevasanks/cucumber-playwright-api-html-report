@@ -29,6 +29,8 @@ const imp = (names, from) =>
       ? `import ${names} from '${from}';\n`
       : `const ${names.replace(/ as /g, ": ")}=require('${from}');\n`;
 const exported = (s) => (esm ? "export default " + s : "module.exports=" + s);
+let interruptionChild,
+  interruptReady = 0;
 async function run(command, args, expected = 0, env = {}) {
   const logname = `${String(run.n++).padStart(2, "0")}-${path.basename(command)}.log`;
   const windowsNpm = process.platform === "win32" && command === "npm";
@@ -50,6 +52,10 @@ async function run(command, args, expected = 0, env = {}) {
       stdio: ["ignore", "pipe", "pipe"],
     },
   );
+  if (env.HOOK_MODE === "interrupted" && args.includes("test")) {
+    interruptionChild = child;
+    interruptReady = 0;
+  }
   let output = "";
   child.stdout.on("data", (d) => (output += d));
   child.stderr.on("data", (d) => (output += d));
@@ -98,6 +104,12 @@ async function main() {
   const received = [];
   const server = http.createServer((req, res) => {
     received.push([req.method, req.url]);
+    if (
+      req.url === "/interrupt-ready/b" &&
+      interruptionChild &&
+      ++interruptReady === 2
+    )
+      setTimeout(() => interruptionChild.kill("SIGINT"), 100);
     if (req.url === "/xml") {
       res.setHeader("content-type", "application/xml");
       res.end("<root><value>7</value><token>hook-xml-secret</token></root>");
@@ -148,7 +160,7 @@ async function main() {
       `
 async function exchange(label${ts ? ":string" : ""}){const c=await request.newContext({extraHTTPHeaders:{authorization:'Bearer hook-client-secret'}});try{const results=await Promise.all([c.get(${JSON.stringify(base)}+'/'+label+'/a'),c.post(${JSON.stringify(base)}+'/'+label+'/b',{data:{password:'hook-body-secret'}})]);for(const r of results){strictEqual(r.status(),200);const data=await r.json();strictEqual(data.value,7)}return results[0]}finally{await c.dispose()}}
 async function laterFailure(){const c=await request.newContext();try{const r=await c.get(${JSON.stringify(base)}+'/later-failure');const body=await r.json();strictEqual(body.value,999)}finally{await c.dispose()}}
-async function paths(){const c=await request.newContext();try{const r=await c.get(${JSON.stringify(base)}+'/path-json');const data=await r.json();strictEqual((JSONPath({path:'$.value',json:data})${ts ? " as unknown[]" : ""})[0],7);${kind !== "cucumber" ? "if(process.env.HOOK_MODE==='soft'){expect.soft(data.value).toBe(999);expect.soft(data.value).toBe(998);expect.soft(data.value).toBe(7)}" : ""}const x=await c.get(${JSON.stringify(base)}+'/xml');const doc${ts ? ":any" : ""}=new DOMParser().parseFromString(await x.text(),'text/xml');strictEqual(select('string(/root/value)',doc),'7');strictEqual(select('string(/root/token)',doc),'hook-xml-secret')}finally{await c.dispose()}}
+async function paths(){const c=await request.newContext();try{const r=await c.get(${JSON.stringify(base)}+'/path-json');const data=await r.json();strictEqual((JSONPath({path:'$.value',json:data})${ts ? " as unknown[]" : ""})[0],7);${kind !== "cucumber" ? "if(process.env.HOOK_MODE==='soft'){expect.soft(data.value).toBe(999);expect.soft(data.value).toBe(998);expect.soft(data.value).toBe(7)}" : ""}if(process.env.HOOK_MODE==='caught'){for(const expected of [999,998]){try{strictEqual(data.value,expected)}catch(error){strictEqual(Boolean(error),true)}}strictEqual(data.value,7)}const x=await c.get(${JSON.stringify(base)}+'/xml');const doc${ts ? ":any" : ""}=new DOMParser().parseFromString(await x.text(),'text/xml');strictEqual(select('string(/root/value)',doc),'7');strictEqual(select('string(/root/token)',doc),'hook-xml-secret')}finally{await c.dispose()}}
 ${esm || ts ? "export {exchange,paths,laterFailure};" : "exports.exchange=exchange;exports.paths=paths;exports.laterFailure=laterFailure;"}
 `;
     write("clients/api." + ext, client);
@@ -187,8 +199,8 @@ ${esm || ts ? "export {exchange,paths,laterFailure};" : "exports.exchange=exchan
 test.beforeAll(async()=>{await exchange('before-all');if(process.env.HOOK_MODE==='suitefail')strictEqual(7,999);if(process.env.HOOK_MODE==='suiteskip')test.skip();if(process.env.HOOK_MODE==='suitetimeout'){test.setTimeout(500);await new Promise(()=>{})}});
 test.afterAll(async()=>{await exchange('after-all')});
 test.beforeEach(async({},info)=>{await exchange('before-each');if(process.env.HOOK_MODE==='retry')strictEqual(info.retry,2);if(process.env.HOOK_MODE==='failed')strictEqual(7,999);if(process.env.HOOK_MODE==='skipped')test.skip();if(process.env.HOOK_MODE==='timeout'){test.setTimeout(150);await new Promise(()=>{})}});
-test.afterEach(async()=>{await exchange('after-each')});
-for(const name of ['first scenario','second scenario'])test(name,async({local})=>{strictEqual(local,'local');await test.step('first successful step',async()=>{await exchange('step-first');await paths()});await test.step('later assertion-only step',async()=>{strictEqual(7,7);if(process.env.HOOK_MODE==='latefail'){await laterFailure()}})});
+test.afterEach(async()=>{await exchange('after-each');if(process.env.HOOK_MODE==='afterfail')strictEqual(7,999)});
+for(const name of ['first scenario','second scenario'])test(name,async({local})=>{strictEqual(local,'local');await test.step('first successful step',async()=>{await exchange('step-first');await paths();if(process.env.HOOK_MODE==='interrupted'){await exchange('interrupt-ready');await new Promise(()=>{})}});await test.step('later assertion-only step',async()=>{strictEqual(7,7);if(process.env.HOOK_MODE==='latefail'){await laterFailure()}})});
 `,
         );
       } else {
@@ -198,11 +210,11 @@ for(const name of ['first scenario','second scenario'])test(name,async({local})=
         );
         write(
           "features/first.feature",
-          "Feature: First hooks\n Scenario Outline: first <label>\n  Given a real API exchange\n  Then an assertion-only step\n Examples:\n  | label |\n  | one |\n  | two |\n",
+          "@smoke\nFeature: First hooks\n Scenario Outline: first <label>\n  Given a real API exchange\n  Then an assertion-only step\n Examples:\n  | label |\n  | one |\n  | two |\n",
         );
         write(
           "features/second.feature",
-          "Feature: Second hooks\n Scenario: another scenario\n  Given a real API exchange\n  Then an assertion-only step\n",
+          "@regression\nFeature: Second hooks\n Scenario: another scenario\n  Given a real API exchange\n  Then an assertion-only step\n",
         );
         write(
           "support/steps." + ext,
@@ -211,10 +223,12 @@ for(const name of ['first scenario','second scenario'])test(name,async({local})=
             imp("{ exchange,paths,laterFailure }", "../clients/api." + ext) +
             imp("{ strictEqual }", "node:assert") +
             `
-const {Given,Then,Before,After,BeforeAll,AfterAll}=createBdd(test);
+const {Given,Then,Before,After,BeforeAll,AfterAll,BeforeStep,AfterStep${!bdd.startsWith("8.") ? ",BeforeWorker:setupWorker,AfterWorker:cleanupWorker" : ""}}=createBdd(test);
+${!bdd.startsWith("8.") ? "setupWorker(async({})=>{await exchange('bdd-worker-before')});cleanupWorker(async({})=>{await exchange('bdd-worker-after')});" : ""}
+BeforeStep(async({})=>{await exchange('bdd-before-step')});AfterStep(async({})=>{await exchange('bdd-after-step')});
 BeforeAll(async({})=>{await exchange('bdd-before-all');if(process.env.HOOK_MODE==='suitefail')strictEqual(7,999)});AfterAll(async({})=>{await exchange('bdd-after-all')});
 Before(async({$testInfo})=>{await exchange('bdd-before');if(process.env.HOOK_MODE==='retry')strictEqual($testInfo.retry,2);if(process.env.HOOK_MODE==='failed')strictEqual(7,999);if(process.env.HOOK_MODE==='skipped')test.skip();if(process.env.HOOK_MODE==='timeout'){$testInfo.setTimeout(150);await new Promise(()=>{})}});
-After(async({})=>{await exchange('bdd-after')});Given('a real API exchange',async({local})=>{strictEqual(local,'local');await exchange('bdd-step');await paths()});Then('an assertion-only step',async({})=>{strictEqual(7,7);if(process.env.HOOK_MODE==='latefail'){await laterFailure()}});
+After(async({})=>{await exchange('bdd-after');if(process.env.HOOK_MODE==='afterfail')strictEqual(7,999)});Given('a real API exchange',async({local})=>{strictEqual(local,'local');await exchange('bdd-step');await paths()});Then('an assertion-only step',async({})=>{strictEqual(7,7);if(process.env.HOOK_MODE==='latefail'){await laterFailure()}});
 `,
         );
       }
@@ -227,16 +241,16 @@ After(async({})=>{await exchange('bdd-after')});Given('a real API exchange',asyn
     } else {
       write(
         "features/first.feature",
-        "Feature: First hooks\n Scenario Outline: first <label>\n  Given a real API exchange\n  Then an assertion-only step\n Examples:\n  | label |\n  | one |\n  | two |\n",
+        "@smoke\nFeature: First hooks\n Scenario Outline: first <label>\n  Given a real API exchange\n  Then an assertion-only step\n Examples:\n  | label |\n  | one |\n  | two |\n",
       );
       write(
         "features/second.feature",
-        "Feature: Second hooks\n Scenario: another scenario\n  Given a real API exchange\n  Then an assertion-only step\n",
+        "@regression\nFeature: Second hooks\n Scenario: another scenario\n  Given a real API exchange\n  Then an assertion-only step\n",
       );
       write(
         "support/steps." + ext,
         imp(
-          `{ BeforeAll,AfterAll,Before,After,Given,Then,setWorldConstructor,setDefinitionFunctionWrapper${cuc.startsWith("13.") ? ",HookTarget" : ""} }`,
+          `{ BeforeAll,AfterAll,Before,After,Given,Then,BeforeStep,AfterStep,setWorldConstructor,setDefinitionFunctionWrapper${cuc.startsWith("13.") ? ",HookTarget" : ""} }`,
           "@cucumber/cucumber",
         ) +
           imp("{ strictEqual }", "node:assert") +
@@ -249,10 +263,12 @@ BeforeAll(async function(){await exchange('cucumber-before-all');if(process.env.
 AfterAll(async function(){await exchange('cucumber-after-all');if(process.env.HOOK_MODE==='teardownfail')throw Error('global teardown expected failure')});
 const tries=new Map${ts ? "<string,number>" : ""}();
 Before({timeout:process.env.HOOK_MODE==='timeout'?500:5000},async function({pickle}){await exchange('cucumber-before');if(process.env.HOOK_MODE==='retry'){const n=tries.get(pickle.id)??0;tries.set(pickle.id,n+1);strictEqual(n,2)}if(process.env.HOOK_MODE==='failed')strictEqual(7,999);if(process.env.HOOK_MODE==='skipped')return 'skipped';if(process.env.HOOK_MODE==='timeout')await new Promise(()=>{})});
-After(async function(){await exchange('cucumber-after')});Given('a real API exchange',async function(){await exchange('cucumber-step');await paths()});Then('an assertion-only step',async function(){strictEqual(7,7);if(process.env.HOOK_MODE==='latefail'){await laterFailure()}});
+BeforeStep(async function(){await exchange('cucumber-before-step')});AfterStep(async function(){await exchange('cucumber-after-step')});After(async function(){await exchange('cucumber-after');if(process.env.HOOK_MODE==='afterfail')strictEqual(7,999)});Given('a real API exchange',async function(){await exchange('cucumber-step');await paths()});if(process.env.HOOK_MODE!=='undefined')Then('an assertion-only step',async function(){if(process.env.HOOK_MODE==='pending')return 'pending';strictEqual(7,7);if(process.env.HOOK_MODE==='latefail'){await laterFailure()}});
 `,
       );
       const configuration = {
+        smoke: { tags: "@smoke" },
+        regression: { tags: "@regression" },
         default: {
           paths: ["features/*.feature"],
           [esm ? "import" : "require"]: [
@@ -272,7 +288,11 @@ After(async function(){await exchange('cucumber-after')});Given('a real API exch
             ? Object.entries(configuration)
                 .map(([key, value]) => key + ": " + JSON.stringify(value))
                 .join("\n")
-            : exported(JSON.stringify(configuration)),
+            : esm
+              ? "export default async()=> (" +
+                JSON.stringify(configuration) +
+                ");"
+              : exported(JSON.stringify(configuration)),
       );
     }
     await run("npm", ["install", "--no-audit", "--no-fund"]);
@@ -308,7 +328,7 @@ After(async function(){await exchange('cucumber-after')});Given('a real API exch
       );
     }
     let reporterInstalled = false;
-    const execute = async (mode) => {
+    const execute = async (mode, extra = []) => {
       if (ts) await node(bin("typescript", "bin/tsc"), ["-p", "tsconfig.json"]);
       if (fs.existsSync(path.join(root, "native-results.json")))
         fs.unlinkSync(path.join(root, "native-results.json"));
@@ -324,18 +344,34 @@ After(async function(){await exchange('cucumber-after')});Given('a real API exch
         kind === "cucumber"
           ? await node(
               bin("@cucumber/cucumber", "bin/cucumber.js"),
-              [],
-              ["normal", "retry", "skipped", "suiteskip"].includes(mode)
-                ? 0
-                : 1,
+              extra,
+              mode === "interrupted"
+                ? 130
+                : [
+                      "normal",
+                      "caught",
+                      "retry",
+                      "skipped",
+                      "suiteskip",
+                    ].includes(mode)
+                  ? 0
+                  : 1,
               env,
             )
           : await node(
               bin("@playwright/test", "cli.js"),
               ["test"],
-              ["normal", "retry", "skipped", "suiteskip"].includes(mode)
-                ? 0
-                : 1,
+              mode === "interrupted"
+                ? 130
+                : [
+                      "normal",
+                      "caught",
+                      "retry",
+                      "skipped",
+                      "suiteskip",
+                    ].includes(mode)
+                  ? 0
+                  : 1,
               env,
             );
       const rows = fs.existsSync(path.join(root, "native-results.json"))
@@ -391,6 +427,7 @@ After(async function(){await exchange('cucumber-after')});Given('a real API exch
     };
     const modes = process.env.HOOK_MODES?.split(",") ?? [
       "normal",
+      "caught",
       "failed",
       "latefail",
       "retry",
@@ -398,17 +435,30 @@ After(async function(){await exchange('cucumber-after')});Given('a real API exch
       "timeout",
       "globalfail",
       "teardownfail",
+      "afterfail",
       ...(kind !== "cucumber"
         ? [
             "soft",
             "workerfail",
             "workertimeout",
             "suitefail",
-            ...(kind === "playwright" ? ["suiteskip", "suitetimeout"] : []),
+            ...(kind === "playwright"
+              ? [
+                  "suiteskip",
+                  "suitetimeout",
+                  ...(process.platform !== "win32" ? ["interrupted"] : []),
+                ]
+              : []),
           ]
-        : []),
+        : ["pending", "undefined"]),
     ];
     const baseline = {};
+    const selections = {};
+    if (kind === "cucumber")
+      for (const tag of ["smoke", "regression"])
+        selections[tag] = (
+          await execute("normal", ["-p", "default", "-p", tag])
+        ).rows;
     if (!modes.includes("normal")) await execute("normal");
     for (const mode of modes) baseline[mode] = (await execute(mode)).rows;
     const original = snapshot(
@@ -418,7 +468,8 @@ After(async function(){await exchange('cucumber-after')});Given('a real API exch
           (f) =>
             !f.startsWith("node_modules") &&
             !f.startsWith("built") &&
-            /\.(?:cjs|mjs|ts|mts|feature)$/.test(f) &&
+            (/\.(?:cjs|mjs|ts|mts|feature)$/.test(f) ||
+              /^cucumber\.(?:json|ya?ml)$/.test(f)) &&
             !f.includes(".features-gen"),
         ),
     );
@@ -450,6 +501,13 @@ After(async function(){await exchange('cucumber-after')});Given('a real API exch
         mode + " native outcomes",
       );
       const { data, html } = model();
+      if (process.env.HOOK_ACCEPTANCE) {
+        fs.mkdirSync(process.env.HOOK_ACCEPTANCE, { recursive: true });
+        fs.writeFileSync(
+          path.join(process.env.HOOK_ACCEPTANCE, "report.html"),
+          html,
+        );
+      }
       const global = data.runHooks.flatMap((h) => h.calls),
         scoped = data.scenarios.flatMap((s) =>
           s.attempts.flatMap((a) => a.calls),
@@ -457,19 +515,35 @@ After(async function(){await exchange('cucumber-after')});Given('a real API exch
       assert(global.length > 0, mode + " genuine run/worker evidence");
       assert.equal(data.summary.calls, global.length + scoped.length);
       const traffic = [...global, ...scoped];
+      for (const c of traffic.filter(
+        (c) => c.error || c.response.status === null,
+      ))
+        console.error(
+          "Incomplete API evidence:",
+          JSON.stringify({
+            mode,
+            url: new URL(c.url).pathname,
+            phase: c.phase,
+            status: c.response.status,
+            error: c.error,
+            hook: data.runHooks.find((h) => h.calls.some((v) => v.id === c.id))
+              ?.status,
+          }),
+        );
       assert.deepEqual(
         traffic.map((c) => [c.method, new URL(c.url).pathname]).sort(),
         received.slice(receivedStart).sort(),
         mode + " all actual server traffic appears exactly once",
       );
       for (const c of traffic) {
+        if (mode === "interrupted" && c.response.status === null) continue;
         assert.equal(c.response.status, 200);
         if (!c.url.endsWith("/xml"))
           assert.equal(c.response.body.value.value, 7, "genuine response body");
       }
       assert(
         !scoped.some((c) =>
-          /\/(?:global-|worker-|returned-teardown|before-all|after-all|bdd-before-all|bdd-after-all|cucumber-before-all|cucumber-after-all)/.test(
+          /\/(?:global-|worker-|returned-teardown|before-all|after-all|bdd-worker-|bdd-before-all|bdd-after-all|cucumber-before-all|cucumber-after-all)/.test(
             new URL(c.url).pathname,
           ),
         ),
@@ -483,6 +557,11 @@ After(async function(){await exchange('cucumber-after')});Given('a real API exch
               "hook assertion owns real response",
             );
       if (mode === "normal") {
+        if (kind === "cucumber")
+          assert(
+            data.runHooks.every((h) => h.calls.length === 2),
+            "each native global hook and journal have one correlated row",
+          );
         assert(scoped.length > 0);
         assert(
           data.runHooks.some(
@@ -530,6 +609,20 @@ After(async function(){await exchange('cucumber-after')});Given('a real API exch
             global.some((c) => c.url.includes("/global-teardown/")),
             "actual global teardown captured",
           );
+      }
+      if (mode === "caught") {
+        assert.equal(data.run.status, "PASSED");
+        for (const s of data.scenarios) {
+          assert.equal(s.status, "PASSED");
+          assert.equal(
+            s.attempts[0].assertions.filter(
+              (a) =>
+                !a.passed && [999, 998].includes(a.expected) && a.actual === 7,
+            ).length,
+            2,
+            "caught assertion failures retained without changing native outcome",
+          );
+        }
       }
       if (mode === "failed")
         assert(
@@ -625,6 +718,7 @@ After(async function(){await exchange('cucumber-after')});Given('a real API exch
       });
     }
     if (kind !== "cucumber" && process.env.HOOK_SHARDS === "1") {
+      const shardTrafficStart = received.length;
       for (const n of [1, 2]) {
         await node(
           bin("@playwright/test", "cli.js"),
@@ -673,6 +767,18 @@ After(async function(){await exchange('cucumber-after')});Given('a real API exch
         "merge-input",
       ]);
       const merged = model().data;
+      assert.deepEqual(
+        [
+          ...merged.runHooks.flatMap((h) => h.calls),
+          ...merged.scenarios.flatMap((s) =>
+            s.attempts.flatMap((a) => a.calls),
+          ),
+        ]
+          .map((c) => [c.method, new URL(c.url).pathname])
+          .sort(),
+        received.slice(shardTrafficStart).sort(),
+        "merged scenarios and coordinator/worker hooks contain all actual shard traffic exactly once",
+      );
       assert(
         merged.runHooks.some(
           (h) => h.phase === "GLOBAL_SETUP" && h.calls.length === 2,
@@ -697,6 +803,19 @@ After(async function(){await exchange('cucumber-after')});Given('a real API exch
         "global records are not duplicated by merge",
       );
     }
+    if (kind === "cucumber")
+      for (const [tag, rows] of Object.entries(selections)) {
+        assert.deepEqual(
+          (await execute("normal", ["-p", "default", "-p", tag])).rows,
+          rows,
+          "selected profile native outcomes",
+        );
+        assert.equal(
+          model().data.scenarios.length,
+          tag === "smoke" ? 2 : 1,
+          "only latest selected scenarios in one replaced report",
+        );
+      }
     await cli(["rollback", "--yes"]);
     reporterInstalled = false;
     for (const [f, s] of Object.entries(original))

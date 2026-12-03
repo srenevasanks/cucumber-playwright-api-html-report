@@ -377,10 +377,7 @@ async function setup(): Promise<void> {
   }
   const changes: Change[] = [];
   const sourceFiles = sources(root, excluded);
-  setScopeSourceFiles(
-    sourceFiles,
-    framework === "cucumber" && /^13\./.test(version),
-  );
+  setScopeSourceFiles(sourceFiles, framework === "cucumber");
   for (const file of sourceFiles) {
     if (relative(file) === config) continue;
     const before = fs.readFileSync(file, "utf8");

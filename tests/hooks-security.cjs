@@ -10,6 +10,32 @@ const fs = require("node:fs"),
     await load("hook-scope");
   const { assertion } = await load("automatic-assertions");
   const { MessageCollector } = await load("model");
+  const { structuredConfiguration } = await load("structured-config");
+  const configured = JSON.parse(
+    structuredConfiguration(
+      '{"default":{"format":["summary"],"require":["support/*.cjs"]},"smoke":{"tags":"@smoke"},"__proto__":{"tags":"@safe"}}',
+      ".json",
+    ),
+  );
+  assert.deepEqual(configured.default.require, ["support/*.cjs"]);
+  assert.equal(configured.default.format[0], "summary");
+  assert.equal(configured.smoke.tags, "@smoke");
+  assert(Object.hasOwn(configured, "__proto__"));
+  assert.equal({}.tags, undefined);
+  assert.throws(
+    () => structuredConfiguration('{"default":"--tags @smoke"}', ".json"),
+    /CLI-string profiles/,
+  );
+  assert.throws(
+    () => structuredConfiguration("default: &base {}\nsmoke: *base\n", ".yaml"),
+    /Aliased YAML/,
+  );
+  assert(
+    structuredConfiguration(
+      "# original comment\ndefault: {}\n",
+      ".yaml",
+    ).includes("# original comment"),
+  );
   const cwd = process.cwd(),
     old = process.env.API_REPORT_HOOK_RUN;
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "api-hook-security-"));
@@ -19,9 +45,10 @@ const fs = require("node:fs"),
       { maxRecords: 2, secretValues: ["private-hook-secret"] },
       true,
     );
-    await withHookScope(
+    let original;
+    const returned = withHookScope(
       { name: "safe private-hook-secret", phase: "GLOBAL_SETUP" },
-      async () => {
+      () => {
         for (let i = 0; i < 5; i++)
           assertion(
             undefined,
@@ -31,8 +58,16 @@ const fs = require("node:fs"),
             (a, e) => assert.equal(a, e),
             "real equal",
           );
+        original = Promise.resolve(42);
+        return original;
       },
     );
+    assert.equal(
+      returned,
+      original,
+      "the runner receives the original callback Promise",
+    );
+    await returned;
     const hooks = readHookScopes();
     assert.equal(hooks.length, 1);
     assert.equal(hooks[0].assertions.length, 2);

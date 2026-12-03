@@ -188,17 +188,14 @@ export function withHookScope<T>(
       () => {
         try {
           const result = operation();
-          if (result && typeof (result as any).then === "function")
-            return Promise.resolve(result).then(
-              (value) => {
-                state.close();
-                return value;
-              },
-              (error) => {
-                state.close(error);
-                throw error;
-              },
-            ) as T;
+          if (result && typeof (result as any).then === "function") {
+            // Observe completion without replacing the user's Promise.
+            void Promise.resolve(result).then(
+              () => state.close(),
+              (error) => state.close(error),
+            );
+            return result;
+          }
           if (!defer) state.close();
           return result;
         } catch (error) {

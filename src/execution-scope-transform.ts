@@ -140,6 +140,7 @@ export function transformExecutionScopes(file: string, text: string): string {
     bddFactories = new Set<string>(),
     bddObjects = new Set<string>(),
     steps = new Set<string>();
+  const stepHookNames = new Map<string, string>();
   const stepNames = new Set([
     "Given",
     "When",
@@ -334,8 +335,13 @@ export function transformExecutionScopes(file: string, text: string): string {
                 stepNames.has(
                   b.propertyName?.getText(b.getSourceFile()) ?? b.name.text,
                 )
-              )
+              ) {
                 steps.add(key(b.name));
+                stepHookNames.set(
+                  key(b.name),
+                  b.propertyName?.getText(b.getSourceFile()) ?? b.name.text,
+                );
+              }
         }
       }
       ts.forEachChild(n, aliases);
@@ -723,7 +729,7 @@ export function transformExecutionScopes(file: string, text: string): string {
           const hookName = ts.isPropertyAccessExpression(n.expression)
             ? n.expression.name.text
             : ts.isIdentifier(n.expression)
-              ? n.expression.text
+              ? (stepHookNames.get(key(n.expression)) ?? n.expression.text)
               : "";
           const worker = /^(BeforeAll|AfterAll|BeforeWorker|AfterWorker)$/.test(
             hookName,

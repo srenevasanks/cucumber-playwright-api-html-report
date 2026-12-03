@@ -386,18 +386,6 @@ After(async function(){if(this.api){await this.api.get('/after');await this.api.
       assert(
         !fs.existsSync(path.join(root, ".cucumber-api-report/active.json")),
       );
-      if (!native) {
-        write("cucumber.json", "{}");
-        assert(
-          (await cli(["setup", "--framework", kind, "--yes"], 1)).includes(
-            "JSON/YAML",
-          ),
-        );
-        fs.unlinkSync(path.join(root, "cucumber.json"));
-        assert(
-          !fs.existsSync(path.join(root, ".cucumber-api-report/active.json")),
-        );
-      }
       write(config, saved);
     }
     await cli(["setup", "--framework", kind, "--dry-run"]);

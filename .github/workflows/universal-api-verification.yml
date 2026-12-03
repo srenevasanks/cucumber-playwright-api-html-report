@@ -22,6 +22,7 @@ jobs:
           node-version: 24.11.1
           cache: npm
       - run: npm ci
+      - run: npm audit --audit-level=high
       - run: npm exec -- playwright install --with-deps chromium chrome
       - run: npm run build && npm run build:examples && npm run typecheck && npm run lint
       - run: npm run format:check
