@@ -17,6 +17,7 @@ export function normalizeEvidence(
   records: Map<string, OwnedEvidence>,
   assertionRecords: OwnedEvidence[],
   options: ReportOptions,
+  validateAfterScopeMerge = false,
 ) {
   const calls = [...records.values()]
     .slice(0, options.maxRecords ?? 10000)
@@ -112,7 +113,12 @@ export function normalizeEvidence(
       ),
       actual: structured(value.actual, options, String(value.subject ?? "")),
     };
-    if (v.callId && !calls.some((c) => c.id === v.callId)) delete v.callId;
+    if (
+      !validateAfterScopeMerge &&
+      v.callId &&
+      !calls.some((c) => c.id === v.callId)
+    )
+      delete v.callId;
     owner.assertions.push(v);
     return v;
   });

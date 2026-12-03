@@ -16,6 +16,8 @@ import {
   type ReportOptions,
 } from "./model.js";
 export interface HookScope {
+  ownerAttemptId?: string;
+  ownerStepId?: string;
   name: string;
   phase: string;
   file?: string;
@@ -102,6 +104,8 @@ export function withHookScope<T>(
     version: 1,
     id,
     meta: {
+      ownerAttemptId: meta.ownerAttemptId,
+      ownerStepId: meta.ownerStepId,
       name: cleanText(meta.name, options),
       phase: cleanText(meta.phase, options),
       file: meta.file
@@ -144,6 +148,7 @@ export function withHookScope<T>(
       }
     },
     recorder: createCapture({
+      scopeId: meta.ownerAttemptId,
       options,
       errorCount,
       attach: (body) => {
@@ -311,6 +316,14 @@ export function readHookScopes(
           sourceLine: Number.isInteger(v.meta.line) ? v.meta.line : undefined,
           worker: cleanText(String(v.meta.worker), options),
           scopeName: cleanText(String(v.meta.name), options),
+          ownerAttemptId:
+            typeof v.meta.ownerAttemptId === "string"
+              ? cleanText(v.meta.ownerAttemptId, options)
+              : undefined,
+          ownerStepId:
+            typeof v.meta.ownerStepId === "string"
+              ? cleanText(v.meta.ownerStepId, options)
+              : undefined,
           project: v.meta.project
             ? cleanText(String(v.meta.project), options)
             : undefined,
@@ -367,7 +380,7 @@ export function readHookScopes(
           )
             assertions.push({ value, owner: step });
         }
-        normalizeEvidence(records, assertions, options);
+        normalizeEvidence(records, assertions, options, !!step.ownerAttemptId);
         starts.set(step.id, Number.isFinite(v.started) ? v.started : 0);
         steps.push(step);
       }
@@ -385,9 +398,85 @@ export function addHookScopes(
   extra: ExecutionStep[] = [],
 ): void {
   const hooks = [...readHookScopes(options), ...extra];
-  const existing = new Set(model.runHooks.map((h) => h.id));
+  const existing = new Set([
+    ...model.runHooks.map((h) => h.id),
+    ...model.scenarios.flatMap((s) =>
+      s.attempts.flatMap((a) => a.steps.map((st) => st.id)),
+    ),
+  ]);
+  const initial = [
+    ...model.scenarios.flatMap((s) =>
+      s.attempts.flatMap((a) => [...a.calls, ...a.assertions]),
+    ),
+    ...model.runHooks.flatMap((h) => [...h.calls, ...h.assertions]),
+  ];
+  let remainingRecords = Math.max(
+    0,
+    (options.maxRecords ?? 10000) - initial.length,
+  );
+  let remainingBytes = Math.max(
+    0,
+    (options.maxEvidenceBytes ?? 16 * 1024 * 1024) -
+      initial.reduce((n, v) => n + Buffer.byteLength(JSON.stringify(v)), 0),
+  );
   for (const hook of hooks) {
     if (existing.has(hook.id)) continue;
+    let omitted = 0;
+    const retain = (value: unknown) => {
+      const bytes = Buffer.byteLength(JSON.stringify(value));
+      if (remainingRecords <= 0 || bytes > remainingBytes) {
+        omitted++;
+        return false;
+      }
+      remainingRecords--;
+      remainingBytes -= bytes;
+      return true;
+    };
+    hook.calls = hook.calls.filter(retain);
+    hook.assertions = hook.assertions.filter(retain);
+    if (omitted) {
+      hook.captureOmitted = (hook.captureOmitted ?? 0) + omitted;
+      model.warnings.push(
+        omitted + " hook evidence records omitted by combined report limits",
+      );
+    }
+    if (hook.ownerAttemptId && hook.ownerStepId) {
+      const attempt = model.scenarios
+        .flatMap((s) => s.attempts)
+        .find((a) => a.id === hook.ownerAttemptId);
+      const index =
+        attempt?.steps.findIndex((s) => s.id === hook.ownerStepId) ?? -1;
+      if (attempt && index >= 0) {
+        const owner = attempt.steps[index];
+        hook.text += " · " + (owner.keyword ?? "") + owner.text.slice(0, 512);
+        hook.line = owner.line;
+        const after = hook.phase === "CUCUMBER_AFTER_STEP";
+        let insertion = index + (after ? 1 : 0);
+        while (
+          after &&
+          attempt.steps[insertion]?.ownerStepId === hook.ownerStepId &&
+          attempt.steps[insertion]?.phase === "CUCUMBER_AFTER_STEP"
+        )
+          insertion++;
+        attempt.steps.splice(insertion, 0, hook);
+        attempt.calls.push(
+          ...hook.calls.filter(
+            (c) => !attempt.calls.some((v) => v.id === c.id),
+          ),
+        );
+        attempt.assertions.push(
+          ...hook.assertions.filter(
+            (c) => !attempt.assertions.some((v) => v.id === c.id),
+          ),
+        );
+        existing.add(hook.id);
+        if (hook.captureOmitted) model.summary.omitted += hook.captureOmitted;
+        continue;
+      }
+      model.warnings.push(
+        "Step hook owner unavailable; evidence retained at run scope without assigning another scenario.",
+      );
+    }
     const phase =
       hook.phase === "CUCUMBER_BEFORE_ALL"
         ? "BEFORE_TEST_RUN"
@@ -427,6 +516,23 @@ export function addHookScopes(
       );
     }
   }
+  for (const a of model.scenarios.flatMap((s) => s.attempts)) {
+    const unavailable = a.assertions.some(
+      (v) => v.callId && !a.calls.some((c) => c.id === v.callId),
+    );
+    for (const assertion of a.assertions)
+      if (assertion.callId && !a.calls.some((c) => c.id === assertion.callId))
+        delete assertion.callId;
+    if (!unavailable)
+      a.warnings = a.warnings.filter(
+        (w) =>
+          w !==
+          "Assertion references unavailable call; shown at step/scenario scope",
+      );
+  }
+  for (const h of model.runHooks)
+    for (const a of h.assertions)
+      if (a.callId && !h.calls.some((c) => c.id === a.callId)) delete a.callId;
   const all = [
     ...model.scenarios.flatMap((s) => s.attempts.flatMap((a) => a.calls)),
     ...model.runHooks.flatMap((h) => h.calls),
@@ -463,4 +569,24 @@ export function addHookScopes(
     model.warnings.push(
       "A run/worker hook did not complete its callback; captured evidence is retained with UNKNOWN completion. Framework lifecycle errors remain authoritative.",
     );
+}
+/** Public Cucumber step-hook parameter establishes exact attempt/step ownership. */
+export function wrapStepHook<T extends (...args: any[]) => any>(
+  fn: T,
+  meta: HookScope,
+): T {
+  const wrapped = function (this: unknown, ...args: any[]) {
+    const owner = args[0];
+    return Reflect.apply(
+      wrapRunHook(fn, {
+        ...meta,
+        ownerAttemptId: owner?.testCaseStartedId,
+        ownerStepId: owner?.testStepId,
+      }),
+      this,
+      args,
+    );
+  };
+  Object.defineProperty(wrapped, "length", { value: fn.length });
+  return wrapped as T;
 }

@@ -176,8 +176,12 @@ export function transformExecutionScopes(file: string, text: string): string {
       module === "@cucumber/cucumber" ||
       module === "cucumber-playwright-api-html-report/cucumber"
     ) {
-      if (imported === "BeforeAll" || imported === "AfterAll")
-        cucumberHooks.set(local, imported);
+      if (
+        ["BeforeAll", "AfterAll", "BeforeStep", "AfterStep"].includes(
+          imported ?? "",
+        )
+      )
+        cucumberHooks.set(local, imported!);
       if (!imported || imported === "default") cucumberNamespaces.add(local);
       return;
     }
@@ -614,10 +618,13 @@ export function transformExecutionScopes(file: string, text: string): string {
           ? cucumberHooks.get(cp[0])
           : cp?.length === 2 &&
               cucumberNamespaces.has(cp[0]) &&
-              ["BeforeAll", "AfterAll"].includes(cp[1])
+              ["BeforeAll", "AfterAll", "BeforeStep", "AfterStep"].includes(
+                cp[1],
+              )
             ? cp[1]
             : undefined;
       if (cucumberName) {
+        const stepHook = cucumberName.endsWith("Step");
         const fn = n.arguments.at(-1);
         if (!fn) throw Error("Missing run hook callback");
         const opts =
@@ -634,7 +641,10 @@ export function transformExecutionScopes(file: string, text: string): string {
             ? name.initializer.text
             : cucumberName;
         const addName =
-          namedCucumberHooks && !name && (n.arguments.length === 1 || opts);
+          namedCucumberHooks &&
+          !stepHook &&
+          !name &&
+          (n.arguments.length === 1 || opts);
         if (addName)
           label =
             cucumberName +
@@ -649,9 +659,14 @@ export function transformExecutionScopes(file: string, text: string): string {
             value: "name:" + JSON.stringify(label) + ",",
           });
         const meta = {
-          name: label,
-          phase:
-            cucumberName === "BeforeAll"
+          name: stepHook
+            ? label + " callback (native outcome on owning step)"
+            : label,
+          phase: stepHook
+            ? cucumberName === "BeforeStep"
+              ? "CUCUMBER_BEFORE_STEP"
+              : "CUCUMBER_AFTER_STEP"
+            : cucumberName === "BeforeAll"
               ? "CUCUMBER_BEFORE_ALL"
               : "CUCUMBER_AFTER_ALL",
           file,
@@ -660,7 +675,7 @@ export function transformExecutionScopes(file: string, text: string): string {
         edits.push({
           start: fn.getStart(sf),
           end: fn.end,
-          value: `${addName && !opts ? "{name:" + JSON.stringify(label) + "}," : ""}${alias}.wrapRunHook(${fn.getText(sf)},${JSON.stringify(meta)})`,
+          value: `${addName && !opts ? "{name:" + JSON.stringify(label) + "}," : ""}${alias}.${stepHook ? "wrapStepHook" : "wrapRunHook"}(${fn.getText(sf)},${JSON.stringify(meta)})`,
         });
         return;
       }
@@ -777,7 +792,7 @@ export function transformExecutionScopes(file: string, text: string): string {
       ts.isCallExpression(n) &&
       ts.isPropertyAccessExpression(n.expression) &&
       n.expression.expression.getText(finalSource) === alias &&
-      n.expression.name.text === "wrapRunHook" &&
+      ["wrapRunHook", "wrapStepHook"].includes(n.expression.name.text) &&
       n.arguments[1] &&
       ts.isObjectLiteralExpression(n.arguments[1])
     ) {

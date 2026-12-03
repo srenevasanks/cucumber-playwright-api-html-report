@@ -25,7 +25,7 @@ type Entry = {
 type State = {
   version: 1;
   integrationRevision?: number;
-  adapterSchema?: 1 | 2 | 3;
+  adapterSchema?: 1 | 2 | 3 | 4;
   framework?: Framework;
   entries: Entry[];
   build: boolean;
@@ -284,7 +284,7 @@ async function setup(): Promise<void> {
             e.file +
             ". Review before running setup/rollback.",
         );
-    if (state.adapterSchema !== 3 || !state.framework)
+    if (state.adapterSchema !== 4 || !state.framework)
       throw Error(
         "Legacy integration must be rolled back before running setup for the new adapters. Original backups are retained; no files changed.",
       );
@@ -477,7 +477,7 @@ async function setup(): Promise<void> {
   const state: State = {
     version: 1,
     integrationRevision: 2,
-    adapterSchema: 3,
+    adapterSchema: 4,
     framework,
     entries: [],
     build: doBuild,

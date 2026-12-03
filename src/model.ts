@@ -63,6 +63,8 @@ export interface ExecutionStep {
   worker?: string;
   scopeName?: string;
   captureStage?: string;
+  ownerAttemptId?: string;
+  ownerStepId?: string;
   captureOmitted?: number;
   shard?: string;
   started?: number;

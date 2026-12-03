@@ -7,7 +7,7 @@ import {
   withoutHookScope,
   type HookScope,
 } from "./hook-scope.js";
-export { wrapRunHook } from "./hook-scope.js";
+export { wrapRunHook, wrapStepHook } from "./hook-scope.js";
 const storage = new AsyncLocalStorage<{ info: object } | undefined>();
 const known = new WeakSet<object>();
 const recorders = new WeakMap<object, EvidenceRecorder>();

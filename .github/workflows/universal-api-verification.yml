@@ -7,7 +7,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: universal-api-${{ github.ref }}
+  group: universal-api-${{ github.ref }}-${{ github.sha }}
   cancel-in-progress: false
 jobs:
   quality:

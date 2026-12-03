@@ -22,6 +22,7 @@ export function beginScenario(
     parameters?: Record<string, any>;
   },
   options: CaptureOptions,
+  scopeId?: string,
 ): void {
   const supplied =
     worldSink(world) ??
@@ -36,6 +37,7 @@ export function beginScenario(
   const state = {} as State;
   state.active = true;
   state.recorder = createCapture({
+    scopeId,
     attach: (...args: any[]) => {
       if (!state.active) {
         warn();
@@ -55,7 +57,10 @@ export function beginScenario(
 export function endScenario(world: object): void {
   const state =
     worldState(world) ?? ((world as any)[stateKey] as State | undefined);
-  if (state) state.active = false;
+  if (state) {
+    state.active = false;
+    state.recorder.releaseScope();
+  }
 }
 export function automaticRecorder(): EvidenceRecorder | undefined {
   return currentRecorder();

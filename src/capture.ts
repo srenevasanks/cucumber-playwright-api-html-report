@@ -66,19 +66,25 @@ export interface AssertionEvidence {
   passed: boolean;
 }
 export interface EvidenceSink {
+  scopeId?: string;
   attach: (data: string, mediaType: string) => unknown;
   options?: CaptureOptions;
   errorCount?: () => number;
 }
+const responseScopes = new WeakMap<
+  APIResponse,
+  { id: string; scopeId?: string }
+>();
+type CredentialState = { values: Set<string>; bytes: number };
+const scopeCredentials = new Map<string, CredentialState>();
 /** One recorder per Cucumber World. Correlation is owned by Cucumber's attachment envelope IDs. */
 export class EvidenceRecorder {
   private sequence = 0;
   private responses = new WeakMap<APIResponse, string>();
-  private credentialValues = new Set<string>();
-  private credentialBytes = 0;
+  private credentials: CredentialState = { values: new Set(), bytes: 0 };
   /** Bounded, scenario-local credentials observed in real JSON. Never attached or persisted. */
   observeSensitive(value: unknown, key = "", depth = 0): void {
-    if (depth > 12 || this.credentialValues.size >= 256) return;
+    if (depth > 12 || this.credentials.values.size >= 256) return;
     if (
       sensitive(key, this.sink.options) &&
       typeof value === "string" &&
@@ -86,11 +92,11 @@ export class EvidenceRecorder {
       value.length <= 4096
     ) {
       if (
-        !this.credentialValues.has(value) &&
-        this.credentialBytes + Buffer.byteLength(value) <= 65536
+        !this.credentials.values.has(value) &&
+        this.credentials.bytes + Buffer.byteLength(value) <= 65536
       ) {
-        this.credentialValues.add(value);
-        this.credentialBytes += Buffer.byteLength(value);
+        this.credentials.values.add(value);
+        this.credentials.bytes += Buffer.byteLength(value);
       }
       return;
     }
@@ -112,8 +118,8 @@ export class EvidenceRecorder {
   private assertionValue(value: unknown, subject = ""): unknown {
     const scrub = (safe: unknown): unknown => {
       if (typeof safe === "string") {
-        if (this.credentialValues.has(safe)) return "[REDACTED]";
-        for (const credential of this.credentialValues)
+        if (this.credentials.values.has(safe)) return "[REDACTED]";
+        for (const credential of this.credentials.values)
           if (credential.length >= 8)
             safe = (safe as string).split(credential).join("[REDACTED]");
         return safe;
@@ -128,7 +134,19 @@ export class EvidenceRecorder {
     return scrub(structured(value, this.sink.options, subject));
   }
   readonly warnings: string[] = [];
-  constructor(private sink: EvidenceSink) {}
+  constructor(private sink: EvidenceSink) {
+    if (sink.scopeId) {
+      this.credentials = scopeCredentials.get(sink.scopeId) ?? this.credentials;
+      scopeCredentials.set(sink.scopeId, this.credentials);
+    }
+  }
+  releaseScope(): void {
+    if (
+      this.sink.scopeId &&
+      scopeCredentials.get(this.sink.scopeId) === this.credentials
+    )
+      scopeCredentials.delete(this.sink.scopeId);
+  }
   assertionErrorCount(): number | undefined {
     try {
       const n = this.sink.errorCount?.();
@@ -164,7 +182,12 @@ export class EvidenceRecorder {
     }
   }
   idFor(response: APIResponse): string | undefined {
-    return this.responses.get(response);
+    const own = this.responses.get(response);
+    if (own) return own;
+    const linked = responseScopes.get(response);
+    return this.sink.scopeId && linked?.scopeId === this.sink.scopeId
+      ? linked.id
+      : undefined;
   }
   async note(value: unknown): Promise<void> {
     try {
@@ -356,6 +379,7 @@ export class EvidenceRecorder {
     try {
       response = await send();
       this.responses.set(response, id);
+      responseScopes.set(response, { id, scopeId: this.sink.scopeId });
       registerEvidenceOwner(response, this);
       return response;
     } catch (error) {

@@ -94,6 +94,35 @@ const fs = require("node:fs"),
     assert.equal(hooks[0].status, "PASSED");
     assert(!JSON.stringify(hooks).includes("private-hook-secret"));
     assert(!JSON.stringify(hooks).includes("project-only-private"));
+    await withHookScope(
+      { name: "second bounded callback", phase: "GLOBAL_TEARDOWN" },
+      () => {
+        for (let i = 0; i < 2; i++)
+          assertion(
+            undefined,
+            "unit",
+            () => 7,
+            () => 7,
+            (a, e) => assert.equal(a, e),
+            "real equal",
+          );
+      },
+    );
+    const capped = new MessageCollector().finish();
+    addHookScopes(capped, { maxRecords: 2 });
+    assert.equal(
+      capped.runHooks.flatMap((h) => h.assertions).length,
+      2,
+      "record cap covers all hook callbacks together",
+    );
+    assert(capped.summary.omitted >= 5);
+    const byteCapped = new MessageCollector().finish();
+    addHookScopes(byteCapped, { maxEvidenceBytes: 1 });
+    assert.equal(
+      byteCapped.runHooks.flatMap((h) => h.assertions).length,
+      0,
+      "byte cap covers combined hook evidence",
+    );
     const dir = process.env.API_REPORT_HOOK_RUN,
       file = fs
         .readdirSync(dir)
@@ -109,7 +138,7 @@ const fs = require("node:fs"),
     const model = new MessageCollector().finish();
     addHookScopes(model);
     assert.equal(model.scenarios.length, 0);
-    assert.equal(model.runHooks.length, 1);
+    assert.equal(model.runHooks.length, 2);
     assert.equal(model.summary.omitted, 3);
     assert(
       model.warnings.some((w) => w.includes("hook evidence records omitted")),

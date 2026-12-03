@@ -93,7 +93,7 @@ export default class ApiPlaywrightReporter implements Reporter {
     const meaningful = nativeSteps.filter(
       (st) =>
         ["test.step", "hook", "fixture"].includes(st.category) &&
-        !/^_apiReport/.test(st.title),
+        !/^(?:Fixture\s+"?|fixture:\s*)?_apiReport/i.test(st.title),
     );
     const stepMap = new Map<TestStep, ExecutionStep>();
     for (const [i, st] of meaningful.entries())
