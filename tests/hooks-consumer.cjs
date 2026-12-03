@@ -28,6 +28,11 @@ const imp = (names, from) =>
     : esm || ts
       ? `import ${names} from '${from}';\n`
       : `const ${names.replace(/ as /g, ": ")}=require('${from}');\n`;
+const callTuple = (c) => [
+  new URL(c.url).searchParams.get("verificationId"),
+  c.method,
+  new URL(c.url).pathname,
+];
 const exported = (s) => (esm ? "export default " + s : "module.exports=" + s);
 let interruptionChild,
   interruptReady = 0;
@@ -103,14 +108,18 @@ async function main() {
   console.log("Hook consumer:", root, { kind, pw, cuc, bdd, ts, esm });
   const received = [];
   const server = http.createServer((req, res) => {
-    received.push([req.method, req.url]);
+    const incoming = new URL(req.url, "http://localhost");
+    const route = incoming.pathname,
+      id = incoming.searchParams.get("verificationId");
+    received.push([id, req.method, route]);
+    res.setHeader("x-verification-id", id ?? "");
     if (
-      req.url === "/interrupt-ready/b" &&
+      route === "/interrupt-ready/b" &&
       interruptionChild &&
       ++interruptReady === 2
     )
       setTimeout(() => interruptionChild.kill("SIGINT"), 100);
-    if (req.url === "/xml") {
+    if (route === "/xml") {
       res.setHeader("content-type", "application/xml");
       res.end("<root><value>7</value><token>hook-xml-secret</token></root>");
       return;
@@ -154,13 +163,16 @@ async function main() {
       ) +
       (kind !== "cucumber" ? imp("{ expect }", "@playwright/test") : "") +
       imp("{ strictEqual }", "node:assert") +
+      imp("{appendFileSync}", "node:fs") +
+      imp("{randomUUID}", "node:crypto") +
       imp("{ JSONPath }", "jsonpath-plus") +
       imp("{ select }", "xpath") +
       imp("{ DOMParser }", "@xmldom/xmldom") +
       `
-async function exchange(label${ts ? ":string" : ""}){const c=await request.newContext({extraHTTPHeaders:{authorization:'Bearer hook-client-secret'}});try{const results=await Promise.all([c.get(${JSON.stringify(base)}+'/'+label+'/a'),c.post(${JSON.stringify(base)}+'/'+label+'/b',{data:{password:'hook-body-secret'}})]);for(const r of results){strictEqual(r.status(),200);const data=await r.json();strictEqual(data.value,7)}${kind !== "cucumber" ? "strictEqual('project-policy-value','project-policy-value');" : ""}return results[0]}finally{await c.dispose()}}
-async function laterFailure(){const c=await request.newContext();try{const r=await c.get(${JSON.stringify(base)}+'/later-failure');const body=await r.json();strictEqual(body.value,999)}finally{await c.dispose()}}
-async function paths(){const c=await request.newContext();try{const r=await c.get(${JSON.stringify(base)}+'/path-json');const data=await r.json();strictEqual((JSONPath({path:'$.value',json:data})${ts ? " as unknown[]" : ""})[0],7);${kind !== "cucumber" ? "if(process.env.HOOK_MODE==='soft'){expect.soft(data.value).toBe(999);expect.soft(data.value).toBe(998);expect.soft(data.value).toBe(7)}" : ""}if(process.env.HOOK_MODE==='caught'){for(const expected of [999,998]){try{strictEqual(data.value,expected)}catch(error){strictEqual(Boolean(error),true)}}strictEqual(data.value,7)}const x=await c.get(${JSON.stringify(base)}+'/xml');const doc${ts ? ":any" : ""}=new DOMParser().parseFromString(await x.text(),'text/xml');strictEqual(select('string(/root/value)',doc),'7');strictEqual(select('string(/root/token)',doc),'hook-xml-secret')}finally{await c.dispose()}}
+function route(method${ts ? ":string" : ""},endpoint${ts ? ":string" : ""}){const id=randomUUID();appendFileSync('api-invocations.ndjson',JSON.stringify([id,method,endpoint])+'\\n');return ${JSON.stringify(base)}+endpoint+'?verificationId='+id}
+async function exchange(label${ts ? ":string" : ""}){const c=await request.newContext({extraHTTPHeaders:{authorization:'Bearer hook-client-secret'}});try{const results=await Promise.all([c.get(route('GET','/'+label+'/a')),c.post(route('POST','/'+label+'/b'),{data:{password:'hook-body-secret'}})]);for(const r of results){strictEqual(r.status(),200);const data=await r.json();strictEqual(data.value,7)}${kind !== "cucumber" ? "strictEqual('project-policy-value','project-policy-value');" : ""}return results[0]}finally{await c.dispose()}}
+async function laterFailure(){const c=await request.newContext();try{const r=await c.get(route('GET','/later-failure'));const body=await r.json();strictEqual(body.value,999)}finally{await c.dispose()}}
+async function paths(){const c=await request.newContext();try{const r=await c.get(route('GET','/path-json'));const data=await r.json();strictEqual((JSONPath({path:'$.value',json:data})${ts ? " as unknown[]" : ""})[0],7);${kind !== "cucumber" ? "if(process.env.HOOK_MODE==='soft'){expect.soft(data.value).toBe(999);expect.soft(data.value).toBe(998);expect.soft(data.value).toBe(7)}" : ""}if(process.env.HOOK_MODE==='caught'){for(const expected of [999,998]){try{strictEqual(data.value,expected)}catch(error){strictEqual(Boolean(error),true)}}strictEqual(data.value,7)}const x=await c.get(route('GET','/xml'));const doc${ts ? ":any" : ""}=new DOMParser().parseFromString(await x.text(),'text/xml');strictEqual(select('string(/root/value)',doc),'7');strictEqual(select('string(/root/token)',doc),'hook-xml-secret')}finally{await c.dispose()}}
 ${esm || ts ? "export {exchange,paths,laterFailure};" : "exports.exchange=exchange;exports.paths=paths;exports.laterFailure=laterFailure;"}
 `;
     write("clients/api." + ext, client);
@@ -332,6 +344,8 @@ BeforeStep(async function(){await exchange('cucumber-before-step')});AfterStep(a
       if (ts) await node(bin("typescript", "bin/tsc"), ["-p", "tsconfig.json"]);
       if (fs.existsSync(path.join(root, "native-results.json")))
         fs.unlinkSync(path.join(root, "native-results.json"));
+      if (fs.existsSync(path.join(root, "api-invocations.ndjson")))
+        fs.unlinkSync(path.join(root, "api-invocations.ndjson"));
       const env = { HOOK_MODE: mode };
       if (kind === "playwright-bdd")
         await node(
@@ -380,6 +394,14 @@ BeforeStep(async function(){await exchange('cucumber-before-step')});AfterStep(a
           )
         : [];
       return {
+        invocations: fs.existsSync(path.join(root, "api-invocations.ndjson"))
+          ? fs
+              .readFileSync(path.join(root, "api-invocations.ndjson"), "utf8")
+              .trim()
+              .split("\n")
+              .filter(Boolean)
+              .map((line) => JSON.parse(line))
+          : [],
         rows:
           kind === "cucumber"
             ? rows
@@ -531,11 +553,58 @@ BeforeStep(async function(){await exchange('cucumber-before-step')});AfterStep(a
               ?.status,
           }),
         );
+      // Client invocations are an independent oracle: cancellation may prevent
+      // delivery, so wire traffic alone cannot establish the attempted call count.
       assert.deepEqual(
-        traffic.map((c) => [c.method, new URL(c.url).pathname]).sort(),
-        received.slice(receivedStart).sort(),
-        mode + " all actual server traffic appears exactly once",
+        traffic.map(callTuple).sort(),
+        runResult.invocations.sort(),
+        mode +
+          " every independently logged client invocation captured exactly once",
       );
+      assert.equal(
+        new Set(traffic.map((c) => callTuple(c)[0])).size,
+        traffic.length,
+        "unique invocation IDs forbid duplicated or borrowed evidence",
+      );
+      const delivered = received.slice(receivedStart),
+        deliveredIds = new Set(delivered.map((r) => r[0]));
+      assert.equal(
+        deliveredIds.size,
+        delivered.length,
+        "server sees each invocation at most once",
+      );
+      for (const row of delivered)
+        assert(
+          traffic.some(
+            (c) => JSON.stringify(callTuple(c)) === JSON.stringify(row),
+          ),
+          "every received request has its original invocation evidence",
+        );
+      for (const c of traffic)
+        if (!deliveredIds.has(callTuple(c)[0])) {
+          assert(
+            ["globaltimeout", "interrupted"].includes(mode),
+            "only deliberate cancellation permits an invocation not reaching the server",
+          );
+          assert.equal(
+            c.response.status,
+            null,
+            "never invent an HTTP response for an undelivered invocation",
+          );
+          assert(
+            c.phase === "started" || c.error,
+            "undelivered invocation retains incomplete/transport evidence",
+          );
+          assert(
+            ![
+              ...data.runHooks.flatMap((h) => h.assertions),
+              ...data.scenarios.flatMap((s) =>
+                s.attempts.flatMap((a) => a.assertions),
+              ),
+            ].some((a) => a.callId === c.id),
+            "no response assertion invented for an undelivered invocation",
+          );
+        }
       for (const c of traffic) {
         if (
           ["interrupted", "globaltimeout"].includes(mode) &&
@@ -543,7 +612,12 @@ BeforeStep(async function(){await exchange('cucumber-before-step')});AfterStep(a
         )
           continue;
         assert.equal(c.response.status, 200);
-        if (!c.url.endsWith("/xml"))
+        assert.equal(
+          c.response.headers["x-verification-id"],
+          callTuple(c)[0],
+          "response belongs to this exact independent invocation",
+        );
+        if (new URL(c.url).pathname !== "/xml")
           assert.equal(c.response.body.value.value, 7, "genuine response body");
       }
       assert(
@@ -585,7 +659,8 @@ BeforeStep(async function(){await exchange('cucumber-before-step')});AfterStep(a
               a.passed &&
               a.expected === 7 &&
               a.actual === 7 &&
-              callFor(a)?.url.endsWith("/path-json"),
+              callFor(a) &&
+              new URL(callFor(a).url).pathname === "/path-json",
           ),
           "genuine JSONPath assertion linked to its JSON response",
         );
@@ -596,7 +671,8 @@ BeforeStep(async function(){await exchange('cucumber-before-step')});AfterStep(a
               a.passed &&
               a.expected === "7" &&
               a.actual === "7" &&
-              callFor(a)?.url.endsWith("/xml"),
+              callFor(a) &&
+              new URL(callFor(a).url).pathname === "/xml",
           ),
           "genuine XPath assertion linked to its XML response",
         );
@@ -825,7 +901,7 @@ BeforeStep(async function(){await exchange('cucumber-before-step')});AfterStep(a
             s.attempts.flatMap((a) => a.calls),
           ),
         ]
-          .map((c) => [c.method, new URL(c.url).pathname])
+          .map(callTuple)
           .sort(),
         received.slice(shardTrafficStart).sort(),
         "merged scenarios and coordinator/worker hooks contain all actual shard traffic exactly once",
