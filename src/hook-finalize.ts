@@ -39,6 +39,7 @@ export default function finalize(config: FullConfig): void {
         },
         started: h.started ?? 0,
         stage: h.captureStage,
+        sequence: h.captureOrder,
         omitted: h.captureOmitted,
         status: h.status,
         duration: h.duration,

@@ -41,6 +41,7 @@ registerRecorderProvider(() => {
   return state ? (state.active ? state.recorder : null) : undefined;
 }, true);
 const ENV = "API_REPORT_HOOK_RUN";
+let callbackOrder = 0;
 function directory(): string | undefined {
   const target = process.env[ENV];
   if (!target) return;
@@ -117,6 +118,7 @@ export function withHookScope<T>(
       shard: meta.shard ? cleanText(meta.shard, options) : undefined,
     },
     started,
+    sequence: ++callbackOrder,
     status: "UNKNOWN",
     duration: null,
     records: [],
@@ -334,6 +336,9 @@ export function readHookScopes(
           captureStage: ["setup", "using", "teardown"].includes(v.stage)
             ? v.stage
             : undefined,
+          captureOrder: Number.isSafeInteger(v.sequence)
+            ? v.sequence
+            : undefined,
           captureOmitted:
             Number.isSafeInteger(v.omitted) && v.omitted > 0
               ? v.omitted
@@ -389,7 +394,11 @@ export function readHookScopes(
     }
   }
   return steps.sort(
-    (a, b) => (starts.get(a.id) ?? 0) - (starts.get(b.id) ?? 0),
+    (a, b) =>
+      (starts.get(a.id) ?? 0) - (starts.get(b.id) ?? 0) ||
+      (a.worker === b.worker && a.shard === b.shard
+        ? (a.captureOrder ?? 0) - (b.captureOrder ?? 0)
+        : 0),
   );
 }
 export function addHookScopes(
