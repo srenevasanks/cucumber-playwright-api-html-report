@@ -17,7 +17,7 @@ jobs:
           persist-credentials: true
       - uses: actions/setup-node@v4
         with:
-          node-version: '24.11.1'
+          node-version: "24.11.1"
           cache: npm
       - name: Install package dependencies and Chromium
         run: |

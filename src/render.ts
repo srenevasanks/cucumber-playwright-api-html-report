@@ -14,6 +14,10 @@ export function renderReport(model: ExecutionModel): string {
     template = template
       .replaceAll("Gherkin", "Framework")
       .replaceAll("Scenario durations · sum", "Test attempt durations · sum")
+      .replace(
+        /Scenario\s+duration is summed step\/hook duration; run time is wall time\./g,
+        "Attempt durations use native results; run time is wall time.",
+      )
       .replaceAll("Other Cucumber status", "Other framework status")
       .replaceAll(
         "Cucumber Messages are authoritative",

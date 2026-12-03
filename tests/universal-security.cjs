@@ -315,6 +315,12 @@ const fs = require("node:fs"),
   );
   assert.equal(model.summary.calls, 1);
   assert(html.includes("Test attempt durations · sum"));
+  assert(
+    html.includes(
+      "Attempt durations use native results; run time is wall time.",
+    ),
+  );
+  assert(!/Scenario\s+duration is summed step\/hook duration/.test(html));
   assert.equal(model.run.status, "FAILED");
   assert.equal(model.run.started, start.getTime());
   assert.equal(
