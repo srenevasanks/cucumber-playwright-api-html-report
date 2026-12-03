@@ -51,6 +51,16 @@ const fs = require("node:fs"),
   }
   const { transformExecutionScopes } =
     await import("../dist/execution-scope-transform.js");
+  const methods = transformExecutionScopes(
+    "method-fixtures.ts",
+    "import {test} from '@playwright/test';const derived=test.extend({'client':[async({},use)=>{await use('client')},{scope:'worker'}],async local({},use){await use('local')}})",
+  );
+  assert.equal((methods.match(/\.withFixtureInfoScope\(/g) ?? []).length, 2);
+  assert(methods.includes("async local("));
+  assert(
+    methods.includes('"Fixture client"'),
+    "quoted keys use the public native fixture name",
+  );
   const scoped = transformExecutionScopes(
     "scope-regression.ts",
     "import {test} from '@playwright/test'; function unrelated(test){test('plain',()=>42)} test('real',async()=>{});",

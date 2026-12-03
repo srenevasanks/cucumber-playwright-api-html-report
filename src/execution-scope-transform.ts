@@ -82,7 +82,7 @@ function bindSource(file: string, text: string) {
       ),
   };
 }
-type Callback = ts.ArrowFunction | ts.FunctionExpression;
+type Callback = ts.ArrowFunction | ts.FunctionExpression | ts.MethodDeclaration;
 type Kind = "test" | "fixture" | "bdd" | "worker";
 /** Reversible public callback adaptation. Parameter patterns stay visible to the native fixture API. */
 export function transformExecutionScopes(file: string, text: string): string {
@@ -380,7 +380,8 @@ export function transformExecutionScopes(file: string, text: string): string {
     kind: Kind,
     scope?: { name: string; phase: string },
   ): void {
-    if (ts.isFunctionExpression(fn) && fn.asteriskToken)
+    if (!fn.body) throw Error("Missing fixture callback body");
+    if (!ts.isArrowFunction(fn) && fn.asteriskToken)
       throw Error("Generator callbacks cannot be safely scoped: " + file);
     const params = [...fn.parameters],
       intro: ts.Statement[] = [];
@@ -434,7 +435,7 @@ export function transformExecutionScopes(file: string, text: string): string {
             )
           : parameter(pattern);
       }
-    } else if (ts.isFunctionExpression(fn)) {
+    } else if (ts.isFunctionExpression(fn) || ts.isMethodDeclaration(fn)) {
       info = ts.factory.createElementAccessExpression(
         ts.factory.createIdentifier("arguments"),
         ts.factory.createNumericLiteral(kind === "fixture" ? 2 : 1),
@@ -572,16 +573,28 @@ export function transformExecutionScopes(file: string, text: string): string {
           fn.equalsGreaterThanToken,
           block,
         )
-      : ts.factory.updateFunctionExpression(
-          fn,
-          fn.modifiers,
-          fn.asteriskToken,
-          fn.name,
-          fn.typeParameters,
-          params,
-          fn.type,
-          block,
-        );
+      : ts.isMethodDeclaration(fn)
+        ? ts.factory.updateMethodDeclaration(
+            fn,
+            fn.modifiers,
+            fn.asteriskToken,
+            fn.name,
+            fn.questionToken,
+            fn.typeParameters,
+            params,
+            fn.type,
+            block,
+          )
+        : ts.factory.updateFunctionExpression(
+            fn,
+            fn.modifiers,
+            fn.asteriskToken,
+            fn.name,
+            fn.typeParameters,
+            params,
+            fn.type,
+            block,
+          );
     const start = fn.getStart(sf),
       end = fn.end;
     if (edits.some((e) => start < e.end && end > e.start))
@@ -592,8 +605,25 @@ export function transformExecutionScopes(file: string, text: string): string {
     edits.push({
       start,
       end,
-      value: printer.printNode(ts.EmitHint.Expression, updated, sf),
+      value: printer.printNode(
+        ts.isMethodDeclaration(updated)
+          ? ts.EmitHint.Unspecified
+          : ts.EmitHint.Expression,
+        updated,
+        sf,
+      ),
     });
+  }
+  function fixtureName(name: ts.PropertyName): string {
+    if (
+      ts.isIdentifier(name) ||
+      ts.isStringLiteral(name) ||
+      ts.isNumericLiteral(name)
+    )
+      return name.text;
+    if (ts.isComputedPropertyName(name) && ts.isStringLiteral(name.expression))
+      return name.expression.text;
+    throw Error("Computed fixture names require compatibility review");
   }
   function inline(
     n: ts.Node | undefined,
@@ -695,11 +725,15 @@ export function transformExecutionScopes(file: string, text: string): string {
               "fixture",
               false,
               {
-                name: "Fixture " + property.name.getText(sf),
+                name: "Fixture " + fixtureName(property.name),
                 phase: "FIXTURE",
               },
             );
-          }
+          } else if (ts.isMethodDeclaration(property) && property.body)
+            wrap(property, "fixture", {
+              name: "Fixture " + fixtureName(property.name),
+              phase: "FIXTURE",
+            });
       } else if (
         p &&
         (!p.length ||
