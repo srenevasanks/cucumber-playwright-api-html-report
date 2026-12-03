@@ -29,7 +29,7 @@ export interface HookScope {
 type State = {
   active: boolean;
   recorder: EvidenceRecorder;
-  close: (error?: unknown) => void;
+  close: (error?: unknown, result?: unknown, failed?: boolean) => void;
   stage: (value: string) => void;
 };
 const storage = new AsyncLocalStorage<State | undefined>();
@@ -168,12 +168,18 @@ export function withHookScope<T>(
         persist();
       },
     }),
-    close: (error?: unknown) => {
+    close: (error?: unknown, result?: unknown, failed = false) => {
       if (!state.active) return;
       state.active = false;
       payload.duration = Date.now() - started;
-      payload.status = error ? "FAILED" : "PASSED";
-      if (error) payload.error = safeError(error, options);
+      payload.status = failed || error ? "FAILED" : "PASSED";
+      if (
+        meta.ownerAttemptId &&
+        typeof result === "string" &&
+        ["skipped", "pending"].includes(result)
+      )
+        payload.controlResult = result;
+      if (failed || error) payload.error = safeError(error, options);
       persist();
     },
   };
@@ -198,23 +204,23 @@ export function withHookScope<T>(
           if (result && typeof (result as any).then === "function") {
             // Observe completion without replacing the user's Promise.
             void Promise.resolve(result).then(
-              () => state.close(),
-              (error) => state.close(error),
+              (value) => state.close(undefined, value),
+              (error) => state.close(error, undefined, true),
             );
             return result;
           }
-          if (!defer) state.close();
+          if (!defer) state.close(undefined, result);
           return result;
         } catch (error) {
-          state.close(error);
+          state.close(error, undefined, true);
           throw error;
         }
       },
     ),
   );
 }
-export function closeHookScope(error?: unknown): void {
-  storage.getStore()?.close(error);
+export function closeHookScope(error?: unknown, result?: unknown): void {
+  storage.getStore()?.close(error, result);
 }
 /** Observe public fixture use without changing its returned Promise or argument values. */
 export function trackHookUse<Use extends (...args: any[]) => any>(
@@ -241,13 +247,16 @@ export function wrapRunHook<T extends (...args: any[]) => any>(
 ): T {
   const wrapped = function (this: unknown, ...args: any[]) {
     const callback =
-      typeof args.at(-1) === "function" ? args.at(-1) : undefined;
+      fn.length === args.length && typeof args.at(-1) === "function"
+        ? args.at(-1)
+        : undefined;
     return withHookScope(
       meta,
       () => {
+        const owner = storage.getStore();
         if (callback)
           args[args.length - 1] = (...values: any[]) => {
-            closeHookScope(values[0]);
+            owner?.close(values[0], values[1]);
             return callback(...values);
           };
         return Reflect.apply(fn, this, args);
@@ -300,6 +309,9 @@ export function readHookScopes(
           id: "run:" + v.id,
           text:
             cleanText(String(v.meta.name), options) +
+            (["skipped", "pending"].includes(v.controlResult)
+              ? " · callback returned " + v.controlResult
+              : "") +
             " · Worker " +
             cleanText(String(v.meta.worker), options) +
             (v.meta.project

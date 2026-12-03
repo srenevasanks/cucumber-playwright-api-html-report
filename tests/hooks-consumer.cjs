@@ -275,6 +275,8 @@ After(async({})=>{await exchange('bdd-after');if(process.env.HOOK_MODE==='afterf
 setWorldConstructor(function(options${ts ? ":any" : ""}){return Object.freeze({attach:options.attach,log:options.log,link:options.link,parameters:options.parameters})});
 setDefinitionFunctionWrapper(function(fn${ts ? ":Function" : ""}){const wrapped=function(${ts ? "this:unknown," : ""}...args${ts ? ":any[]" : ""}){return Reflect.apply(fn,this,args)};Object.defineProperty(wrapped,'length',{value:fn.length});return wrapped});
 ${cuc.startsWith("13.") ? `BeforeAll({name:'Coordinator setup',on:HookTarget.COORDINATOR},async function(){await exchange('coordinator-setup')});\nAfterAll({name:'Coordinator teardown',on:HookTarget.COORDINATOR},async function(){await exchange('coordinator-teardown')});` : ""}
+BeforeAll({name:'Synchronous verification'},function(){strictEqual(7,7)});
+BeforeAll({name:'Callback verification'},function(done${ts ? "?:(error?:unknown)=>void" : ""}){exchange('callback-before-all').then(()=>done?.(),done)});
 BeforeAll({timeout:process.env.HOOK_MODE==='globaltimeout'?500:5000},async function(){await exchange('cucumber-before-all');if(process.env.HOOK_MODE==='globaltimeout')await new Promise(()=>{});if(process.env.HOOK_MODE==='globalfail')throw Error('global setup expected failure')});
 AfterAll(async function(){await exchange('cucumber-after-all');if(process.env.HOOK_MODE==='teardownfail')throw Error('global teardown expected failure')});
 const tries=new Map${ts ? "<string,number>" : ""}();
@@ -677,7 +679,13 @@ BeforeStep(async function(){await exchange('cucumber-before-step',this)});AfterS
           }
         if (kind === "cucumber")
           assert(
-            data.runHooks.every((h) => h.calls.length === 2),
+            data.runHooks.every((h) =>
+              h.scopeName === "Synchronous verification"
+                ? h.calls.length === 0 &&
+                  h.assertions.length === 1 &&
+                  h.status === "PASSED"
+                : h.calls.length === 2,
+            ),
             "each native global hook and journal have one correlated row",
           );
         assert(scoped.length > 0);

@@ -191,6 +191,75 @@ const fs = require("node:fs"),
     );
     process.env.API_REPORT_HOOK_RUN = path.join(root, "outside");
     assert.throws(() => readHookScopes(), /Invalid hook evidence coordinate/);
+    initializeHookScope({}, true);
+    const { wrapRunHook } = await load("hook-scope");
+    const value = { unchanged: true };
+    const sync = wrapRunHook(
+      function () {
+        return value;
+      },
+      { name: "sync arity", phase: "GLOBAL_SETUP" },
+    );
+    assert.equal(
+      sync(() => assert.fail("unused SDK completion argument")),
+      value,
+    );
+    let complete,
+      completed = 0;
+    wrapRunHook(
+      function (done) {
+        complete = done;
+      },
+      { name: "callback A", phase: "GLOBAL_SETUP" },
+    )(() => completed++);
+    await withHookScope({ name: "callback B", phase: "GLOBAL_SETUP" }, () => {
+      complete();
+      assertion(
+        undefined,
+        "unit",
+        () => 7,
+        () => 7,
+        (a, e) => assert.equal(a, e),
+        "real equal",
+      );
+    });
+    assert.equal(completed, 1);
+    const completedHooks = readHookScopes();
+    assert.equal(
+      completedHooks.find((h) => h.scopeName === "sync arity").status,
+      "PASSED",
+      "SDK trailing callback does not make a synchronous hook asynchronous",
+    );
+    assert.equal(
+      completedHooks.find((h) => h.scopeName === "callback A").status,
+      "PASSED",
+    );
+    assert.equal(
+      completedHooks.find((h) => h.scopeName === "callback B").assertions
+        .length,
+      1,
+      "A completion cannot close B context",
+    );
+    for (const thrown of [undefined, null, false, 0, ""]) {
+      let caught = false;
+      try {
+        withHookScope(
+          { name: "primitive " + String(thrown), phase: "GLOBAL_SETUP" },
+          () => {
+            throw thrown;
+          },
+        );
+      } catch (error) {
+        caught = true;
+        assert.equal(error, thrown);
+      }
+      assert(caught);
+    }
+    assert(
+      readHookScopes()
+        .filter((h) => h.scopeName.startsWith("primitive "))
+        .every((h) => h.status === "FAILED"),
+    );
     console.log(
       "Hook journal privacy, bounded omissions, malformed record isolation, true run scope, coordinate validation: PASSED",
     );

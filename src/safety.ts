@@ -208,10 +208,19 @@ export function body(
   return { state: "captured (sanitized)", value: safe };
 }
 export function safeError(
-  error: { message?: string; value?: string },
+  error: unknown,
   options: CaptureOptions = {},
 ): string {
-  const raw = error.message ?? error.value;
+  let raw: unknown;
+  try {
+    raw =
+      typeof error === "string"
+        ? error
+        : ((error as { message?: unknown; value?: unknown } | null)?.message ??
+          (error as { value?: unknown } | null)?.value);
+  } catch {
+    /* Error rendering cannot replace the original thrown value. */
+  }
   const msg = cleanText(typeof raw === "string" ? raw : "", options);
   const numeric = msg
     .split("\n")
