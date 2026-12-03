@@ -3,6 +3,7 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 import type { FullConfig } from "@playwright/test";
 import { readHookScopes } from "./hook-scope.js";
+import { projectPrivacy } from "./project-policy.js";
 let registered = false;
 /** Sanitized hook JSON travels with blob shards; no additional HTML is generated. */
 export default function finalize(config: FullConfig): void {
@@ -13,7 +14,10 @@ export default function finalize(config: FullConfig): void {
     (process.env.PLAYWRIGHT_BLOB_OUTPUT_FILE
       ? path.dirname(process.env.PLAYWRIGHT_BLOB_OUTPUT_FILE)
       : ((blob[1] as any)?.outputDir ?? "blob-report"));
-  const options = (config.metadata as any)?.apiReport ?? {};
+  const options = projectPrivacy(
+    (config.metadata as any)?.apiReport,
+    config.projects,
+  );
   if (registered) return;
   registered = true;
   // Blob's onEnd replaces its directory after globalTeardown. Export only after it

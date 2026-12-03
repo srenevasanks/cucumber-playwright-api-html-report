@@ -23,6 +23,7 @@ import {
 import { cleanText, safeError } from "./safety.js";
 import { normalizeEvidence } from "./normalize-evidence.js";
 import { addHookScopes, readHookScopes } from "./hook-scope.js";
+import { projectPrivacy } from "./project-policy.js";
 import { mergeHookDirectory } from "./hook-finalize.js";
 import { renderReport } from "./render.js";
 import { executionIdentity, writeExecutionReport } from "./output.js";
@@ -63,35 +64,17 @@ export default class ApiPlaywrightReporter implements Reporter {
   >();
   private errors: string[] = [];
   private omitted = 0;
+  private lateFinalizer?: () => void;
   private runOutcomes = new Map<
     string,
     { status: string; error?: string; duration: number | null }
   >();
   constructor(private options: ReportOptions = {}) {}
   onBegin(_config: FullConfig, suite: Suite) {
+    if (this.lateFinalizer) process.removeListener("exit", this.lateFinalizer);
+    this.lateFinalizer = undefined;
     // Titles/diagnostics must obey the same explicitly configured secret policy as capture.
-    const policies = (_config.projects ?? []).map(
-      (p) => (p.metadata as any)?.apiReport ?? {},
-    );
-    this.options = {
-      ...this.options,
-      secretValues: [
-        ...(this.options.secretValues ?? []),
-        ...policies.flatMap((p) =>
-          Array.isArray(p.secretValues)
-            ? p.secretValues.filter((v: unknown) => typeof v === "string")
-            : [],
-        ),
-      ],
-      sensitiveKeys: [
-        ...(this.options.sensitiveKeys ?? []),
-        ...policies.flatMap((p) =>
-          Array.isArray(p.sensitiveKeys)
-            ? p.sensitiveKeys.filter((v: unknown) => typeof v === "string")
-            : [],
-        ),
-      ],
-    };
+    this.options = projectPrivacy(this.options, _config.projects);
     this.suite = suite;
     this.start = Date.now();
   }
@@ -352,6 +335,14 @@ export default class ApiPlaywrightReporter implements Reporter {
         ? ["Evidence omitted by attachment or record limits: " + this.omitted]
         : []),
     ];
+    if (result.status === "timedout")
+      model.warnings.push(
+        "The native runner reported a run timeout. Callback completion remains UNKNOWN where no public hook result is available.",
+      );
+    if (result.status === "interrupted")
+      model.warnings.push(
+        "The native runner reported an interrupted run. Available evidence is retained without inferring callback completion.",
+      );
     model.run = {
       success: result.status === "passed",
       status: status(result.status),
@@ -516,34 +507,41 @@ export default class ApiPlaywrightReporter implements Reporter {
       },
     };
     const mergeDirectory = mergeHookDirectory();
-    addHookScopes(
-      model,
-      this.options,
-      mergeDirectory ? readHookScopes(this.options, mergeDirectory) : [],
-    );
-    for (const hook of model.runHooks) {
-      const native = this.runOutcomes.get(hook.id);
-      if (
-        native &&
-        (native.error ||
-          hook.status === "UNKNOWN" ||
-          (hook.status === "FAILED" && native.status === "SKIPPED"))
-      ) {
-        hook.status = native.status;
-        hook.error = native.error;
-        hook.duration = native.duration;
-      }
-    }
-    model.summary.hooks = count([
-      ...aa.flatMap((a) =>
-        a.steps.filter((s) => s.kind === "hook").map((s) => s.status),
-      ),
-      ...model.runHooks.map((h) => h.status),
-    ]);
-    if (!model.runHooks.some((h) => h.status === "UNKNOWN"))
-      model.warnings = model.warnings.filter(
-        (w) => !w.startsWith("A run/worker hook did not complete"),
+    const baseWarnings = [...model.warnings];
+    const refreshHooks = () => {
+      model.runHooks = [];
+      model.warnings = [...baseWarnings];
+      model.summary.omitted = this.omitted;
+      addHookScopes(
+        model,
+        this.options,
+        mergeDirectory ? readHookScopes(this.options, mergeDirectory) : [],
       );
+      for (const hook of model.runHooks) {
+        const native = this.runOutcomes.get(hook.id);
+        if (
+          native &&
+          (native.error ||
+            hook.status === "UNKNOWN" ||
+            (hook.status === "FAILED" && native.status === "SKIPPED"))
+        ) {
+          hook.status = native.status;
+          hook.error = native.error;
+          hook.duration = native.duration;
+        }
+      }
+      model.summary.hooks = count([
+        ...aa.flatMap((a) =>
+          a.steps.filter((s) => s.kind === "hook").map((s) => s.status),
+        ),
+        ...model.runHooks.map((h) => h.status),
+      ]);
+      if (!model.runHooks.some((h) => h.status === "UNKNOWN"))
+        model.warnings = model.warnings.filter(
+          (w) => !w.startsWith("A run/worker hook did not complete"),
+        );
+    };
+    refreshHooks();
     for (const f of model.features) {
       const ss = model.scenarios.filter((s) => s.featureId === f.id);
       f.scenarios = ss.length;
@@ -568,12 +566,43 @@ export default class ApiPlaywrightReporter implements Reporter {
       new Date(this.start),
     );
     model.execution = identity;
-    writeExecutionReport(
+    const filename = writeExecutionReport(
       this.options.outputDirectory ?? "reports",
       identity,
       () => renderReport(model),
       true,
     );
+    if (
+      process.env.API_REPORT_HOOK_RUN &&
+      ["timedout", "interrupted"].includes(result.status)
+    ) {
+      const target = path.join(
+        this.options.outputDirectory ?? "reports",
+        filename,
+      );
+      let warned = false;
+      this.lateFinalizer = () => {
+        try {
+          refreshHooks();
+          if (fs.lstatSync(target).isSymbolicLink())
+            throw Error("Linked report refused");
+          fs.writeFileSync(target, renderReport(model));
+        } catch {
+          if (!warned) {
+            warned = true;
+            process.stderr.write(
+              "[api-report] Final cleanup evidence refresh unavailable; original runner outcome retained.\n",
+            );
+          }
+        }
+      };
+      // A timed-out native task can begin cleanup after onEnd/onExit. Refresh the
+      // same HTML once more at process exit; no second execution report is made.
+      process.once("exit", this.lateFinalizer);
+    }
+  }
+  async onExit(): Promise<void> {
+    this.lateFinalizer?.();
   }
   printsToStdio() {
     return false;

@@ -1,8 +1,10 @@
 # Development verification record
 
-This document describes the development implementation, not an npm release or universal compatibility promise. Public npm version 1.0.1 has not been changed or republished. Work is confined to `development/universal-api-reporter`; main, the public README and the approved viewer assets are unchanged.
+**Active verification:** the hook implementation and expanded 55-job matrix are undergoing a complete new run. Release readiness is NOT YET DECLARED. The 37-job result below is a historical checkpoint and does not cover current hook/configuration changes. Public npm versions and main remain unchanged.
 
-## Evidence identity
+The timeout cleanup and project-privacy additions require a further full run. Earlier runtime checkpoint: `9b7833e`. Its run: https://github.com/srenevasanks/cucumber-playwright-api-html-report/actions/runs/47045492791 (status must be checked live). The previous expanded run at `2ab740a` exposed a Cucumber 12.2 ESM baseline fixture error, corrected before this run, and one Windows BDD 8 traffic mismatch still under investigation. No failed or unexecuted job is counted as a pass.
+
+## Historical checkpoint: evidence identity
 
 - Runtime and dependency commit: `621570ce6390e815eb2a9322dd3f1d4baa7e1ec5`.
 - Review PR: https://github.com/srenevasanks/cucumber-playwright-api-html-report/pull/2

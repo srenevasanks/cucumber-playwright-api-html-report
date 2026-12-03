@@ -3,6 +3,7 @@ import { createRequire } from "node:module";
 import { initializeHookScope } from "./hook-scope.js";
 import { globalHookModules } from "./global-hooks.js";
 import { fileURLToPath } from "node:url";
+import { projectPrivacy } from "./project-policy.js";
 const require = createRequire(import.meta.url);
 /** Preserve native runner configuration/reporters; no Cucumber runtime is loaded here. */
 export function withPlaywrightReport(
@@ -21,7 +22,12 @@ export function withPlaywrightReport(
         : original.reporter;
   if (!Array.isArray(reporter))
     throw Error("Unsupported Playwright reporter configuration");
-  initializeHookScope(original.metadata?.apiReport ?? {});
+  initializeHookScope(
+    projectPrivacy(
+      original.metadata?.apiReport,
+      Array.isArray(original.projects) ? original.projects : [],
+    ),
+  );
   const base = configURL
     ? path.dirname(
         configURL instanceof URL ? fileURLToPath(configURL) : configURL,

@@ -10,6 +10,25 @@ const fs = require("node:fs"),
     await load("hook-scope");
   const { assertion } = await load("automatic-assertions");
   const { MessageCollector } = await load("model");
+  const { projectPrivacy } = await load("project-policy");
+  const policy = projectPrivacy(
+    { secretValues: ["private-hook-secret"], maxRecords: 2 },
+    [
+      {
+        metadata: {
+          apiReport: {
+            secretValues: ["project-only-private"],
+            sensitiveKeys: ["businessAlias"],
+          },
+        },
+      },
+    ],
+  );
+  assert.deepEqual(policy.secretValues, [
+    "private-hook-secret",
+    "project-only-private",
+  ]);
+  assert.deepEqual(policy.sensitiveKeys, ["businessAlias"]);
   const { structuredConfiguration } = await load("structured-config");
   const configured = JSON.parse(
     structuredConfiguration(
@@ -41,13 +60,13 @@ const fs = require("node:fs"),
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "api-hook-security-"));
   try {
     process.chdir(root);
-    initializeHookScope(
-      { maxRecords: 2, secretValues: ["private-hook-secret"] },
-      true,
-    );
+    initializeHookScope(policy, true);
     let original;
     const returned = withHookScope(
-      { name: "safe private-hook-secret", phase: "GLOBAL_SETUP" },
+      {
+        name: "safe private-hook-secret project-only-private",
+        phase: "GLOBAL_SETUP",
+      },
       () => {
         for (let i = 0; i < 5; i++)
           assertion(
@@ -74,6 +93,7 @@ const fs = require("node:fs"),
     assert.equal(hooks[0].captureOmitted, 3);
     assert.equal(hooks[0].status, "PASSED");
     assert(!JSON.stringify(hooks).includes("private-hook-secret"));
+    assert(!JSON.stringify(hooks).includes("project-only-private"));
     const dir = process.env.API_REPORT_HOOK_RUN,
       file = fs
         .readdirSync(dir)
@@ -93,6 +113,52 @@ const fs = require("node:fs"),
     assert.equal(model.summary.omitted, 3);
     assert(
       model.warnings.some((w) => w.includes("hook evidence records omitted")),
+    );
+    const { default: Reporter } = await load("playwright-reporter");
+    const reporter = new Reporter({
+      outputDirectory: path.join(root, "report-output"),
+    });
+    const nativeConfig = { projects: [] },
+      suite = { allTests: () => [] };
+    reporter.onBegin(nativeConfig, suite);
+    const listeners = process.listenerCount("exit");
+    reporter.onEnd({ status: "timedout", duration: 10, startTime: new Date() });
+    assert.equal(
+      process.listenerCount("exit"),
+      listeners + 1,
+      "one owned timeout finalizer",
+    );
+    await withHookScope(
+      { name: "late cleanup", phase: "GLOBAL_TEARDOWN" },
+      async () => {
+        assertion(
+          undefined,
+          "unit",
+          () => 7,
+          () => 7,
+          (a, e) => assert.equal(a, e),
+          "real equal",
+        );
+      },
+    );
+    await reporter.onExit();
+    const output = path.join(root, "report-output"),
+      files = fs.readdirSync(output).filter((f) => f.endsWith(".html"));
+    assert.equal(
+      files.length,
+      1,
+      "refresh does not create another execution report",
+    );
+    const html = fs.readFileSync(path.join(output, files[0]), "utf8");
+    assert(
+      html.includes("late cleanup"),
+      "cleanup arriving after onEnd is retained",
+    );
+    reporter.onBegin(nativeConfig, suite);
+    assert.equal(
+      process.listenerCount("exit"),
+      listeners,
+      "subsequent lifecycle removes its own finalizer",
     );
     process.env.API_REPORT_HOOK_RUN = path.join(root, "outside");
     assert.throws(() => readHookScopes(), /Invalid hook evidence coordinate/);

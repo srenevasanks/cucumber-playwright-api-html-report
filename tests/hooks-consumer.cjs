@@ -158,7 +158,7 @@ async function main() {
       imp("{ select }", "xpath") +
       imp("{ DOMParser }", "@xmldom/xmldom") +
       `
-async function exchange(label${ts ? ":string" : ""}){const c=await request.newContext({extraHTTPHeaders:{authorization:'Bearer hook-client-secret'}});try{const results=await Promise.all([c.get(${JSON.stringify(base)}+'/'+label+'/a'),c.post(${JSON.stringify(base)}+'/'+label+'/b',{data:{password:'hook-body-secret'}})]);for(const r of results){strictEqual(r.status(),200);const data=await r.json();strictEqual(data.value,7)}return results[0]}finally{await c.dispose()}}
+async function exchange(label${ts ? ":string" : ""}){const c=await request.newContext({extraHTTPHeaders:{authorization:'Bearer hook-client-secret'}});try{const results=await Promise.all([c.get(${JSON.stringify(base)}+'/'+label+'/a'),c.post(${JSON.stringify(base)}+'/'+label+'/b',{data:{password:'hook-body-secret'}})]);for(const r of results){strictEqual(r.status(),200);const data=await r.json();strictEqual(data.value,7)}${kind !== "cucumber" ? "strictEqual('project-policy-value','project-policy-value');" : ""}return results[0]}finally{await c.dispose()}}
 async function laterFailure(){const c=await request.newContext();try{const r=await c.get(${JSON.stringify(base)}+'/later-failure');const body=await r.json();strictEqual(body.value,999)}finally{await c.dispose()}}
 async function paths(){const c=await request.newContext();try{const r=await c.get(${JSON.stringify(base)}+'/path-json');const data=await r.json();strictEqual((JSONPath({path:'$.value',json:data})${ts ? " as unknown[]" : ""})[0],7);${kind !== "cucumber" ? "if(process.env.HOOK_MODE==='soft'){expect.soft(data.value).toBe(999);expect.soft(data.value).toBe(998);expect.soft(data.value).toBe(7)}" : ""}if(process.env.HOOK_MODE==='caught'){for(const expected of [999,998]){try{strictEqual(data.value,expected)}catch(error){strictEqual(Boolean(error),true)}}strictEqual(data.value,7)}const x=await c.get(${JSON.stringify(base)}+'/xml');const doc${ts ? ":any" : ""}=new DOMParser().parseFromString(await x.text(),'text/xml');strictEqual(select('string(/root/value)',doc),'7');strictEqual(select('string(/root/token)',doc),'hook-xml-secret')}finally{await c.dispose()}}
 ${esm || ts ? "export {exchange,paths,laterFailure};" : "exports.exchange=exchange;exports.paths=paths;exports.laterFailure=laterFailure;"}
@@ -177,7 +177,7 @@ ${esm || ts ? "export {exchange,paths,laterFailure};" : "exports.exchange=exchan
           "support/" + file + "." + ext,
           imp("{ exchange,paths,laterFailure }", "../clients/api." + ext) +
             (esm || ts ? "export default " : "module.exports=") +
-            `async function(){await exchange('${phase}');${file === "setup" ? `if(process.env.HOOK_MODE==='globalfail')throw Error('global setup expected failure');return async()=>{await exchange('returned-teardown')}` : `if(process.env.HOOK_MODE==='teardownfail')throw Error('global teardown expected failure')`}}`,
+            `async function(){await exchange('${phase}');${file === "setup" ? "if(process.env.HOOK_MODE==='globaltimeout')await new Promise(()=>{});" : ""}${file === "setup" ? `if(process.env.HOOK_MODE==='globalfail')throw Error('global setup expected failure');return async()=>{await exchange('returned-teardown')}` : `if(process.env.HOOK_MODE==='teardownfail')throw Error('global teardown expected failure')`}}`,
         );
       const testImport =
         kind === "playwright-bdd" ? "playwright-bdd" : "@playwright/test";
@@ -188,7 +188,7 @@ ${esm || ts ? "export {exchange,paths,laterFailure};" : "exports.exchange=exchan
           imp("{ strictEqual }", "node:assert") +
           `${esm || ts ? "export const test=" : "const test=exports.test="}base.extend${ts ? "<{local:string},{workerClient:string}>" : ""}({workerClient:[async({},use)=>{await exchange('worker-setup');if(process.env.HOOK_MODE==='workerfail')strictEqual(7,999);if(process.env.HOOK_MODE==='workertimeout')await new Promise(()=>{});await use('worker');await exchange('worker-teardown')},{scope:'worker',auto:true,timeout:process.env.HOOK_MODE==='workertimeout'?500:30000}],local:async({},use)=>{await exchange('fixture-setup');await use('local');await exchange('fixture-teardown')}});`,
       );
-      let config = `{testDir:'spec',workers:2,fullyParallel:true,retries:2,globalSetup:'./support/setup.${ext}',globalTeardown:'./support/teardown.${ext}',reporter:[['./sentinel.cjs']]}`;
+      let config = `{projects:[{name:'hooks',metadata:{apiReport:{secretValues:['project-policy-value']}}}],globalTimeout:process.env.HOOK_MODE==='globaltimeout'?3000:0,testDir:'spec',workers:2,fullyParallel:true,retries:2,globalSetup:'./support/setup.${ext}',globalTeardown:'./support/teardown.${ext}',reporter:[['./sentinel.cjs']]}`;
       if (kind === "playwright") {
         write(
           "spec/hooks.spec." + ext,
@@ -259,7 +259,7 @@ After(async({})=>{await exchange('bdd-after');if(process.env.HOOK_MODE==='afterf
 setWorldConstructor(function(options${ts ? ":any" : ""}){return Object.freeze({attach:options.attach,log:options.log,link:options.link,parameters:options.parameters})});
 setDefinitionFunctionWrapper(function(fn${ts ? ":Function" : ""}){const wrapped=function(${ts ? "this:unknown," : ""}...args${ts ? ":any[]" : ""}){return Reflect.apply(fn,this,args)};Object.defineProperty(wrapped,'length',{value:fn.length});return wrapped});
 ${cuc.startsWith("13.") ? `BeforeAll({name:'Coordinator setup',on:HookTarget.COORDINATOR},async function(){await exchange('coordinator-setup')});\nAfterAll({name:'Coordinator teardown',on:HookTarget.COORDINATOR},async function(){await exchange('coordinator-teardown')});` : ""}
-BeforeAll(async function(){await exchange('cucumber-before-all');if(process.env.HOOK_MODE==='globalfail')throw Error('global setup expected failure')});
+BeforeAll({timeout:process.env.HOOK_MODE==='globaltimeout'?500:5000},async function(){await exchange('cucumber-before-all');if(process.env.HOOK_MODE==='globaltimeout')await new Promise(()=>{});if(process.env.HOOK_MODE==='globalfail')throw Error('global setup expected failure')});
 AfterAll(async function(){await exchange('cucumber-after-all');if(process.env.HOOK_MODE==='teardownfail')throw Error('global teardown expected failure')});
 const tries=new Map${ts ? "<string,number>" : ""}();
 Before({timeout:process.env.HOOK_MODE==='timeout'?500:5000},async function({pickle}){await exchange('cucumber-before');if(process.env.HOOK_MODE==='retry'){const n=tries.get(pickle.id)??0;tries.set(pickle.id,n+1);strictEqual(n,2)}if(process.env.HOOK_MODE==='failed')strictEqual(7,999);if(process.env.HOOK_MODE==='skipped')return 'skipped';if(process.env.HOOK_MODE==='timeout')await new Promise(()=>{})});
@@ -434,6 +434,7 @@ BeforeStep(async function(){await exchange('cucumber-before-step')});AfterStep(a
       "skipped",
       "timeout",
       "globalfail",
+      "globaltimeout",
       "teardownfail",
       "afterfail",
       ...(kind !== "cucumber"
@@ -536,7 +537,11 @@ BeforeStep(async function(){await exchange('cucumber-before-step')});AfterStep(a
         mode + " all actual server traffic appears exactly once",
       );
       for (const c of traffic) {
-        if (mode === "interrupted" && c.response.status === null) continue;
+        if (
+          ["interrupted", "globaltimeout"].includes(mode) &&
+          c.response.status === null
+        )
+          continue;
         assert.equal(c.response.status, 200);
         if (!c.url.endsWith("/xml"))
           assert.equal(c.response.body.value.value, 7, "genuine response body");
@@ -696,9 +701,46 @@ BeforeStep(async function(){await exchange('cucumber-before-step')});AfterStep(a
         "hook-server-secret",
         "hook-body-secret",
         "hook-xml-secret",
+        ...(kind !== "cucumber" ? ["project-policy-value"] : []),
       ])
         assert(!html.includes(secret));
+      const scenarioHookGroups = new Map();
+      for (const h of data.scenarios.flatMap((s) =>
+        s.attempts.flatMap((a) => a.steps.filter((h) => h.kind === "hook")),
+      )) {
+        const key = h.phase + "|" + h.text;
+        const group = scenarioHookGroups.get(key) ?? {
+          phase: h.phase,
+          name: h.text,
+          executions: 0,
+          calls: 0,
+          assertions: 0,
+          outcomes: {},
+        };
+        group.executions++;
+        group.calls += h.calls.length;
+        group.assertions += h.assertions.length;
+        group.outcomes[h.status] = (group.outcomes[h.status] ?? 0) + 1;
+        scenarioHookGroups.set(key, group);
+      }
+      if (kind !== "cucumber")
+        for (const dir of fs
+          .readdirSync(path.join(root, ".cucumber-api-report"))
+          .filter((f) => f.startsWith("hooks-")))
+          for (const file of fs
+            .readdirSync(path.join(root, ".cucumber-api-report", dir))
+            .filter((f) => /^[\w-]+\.json$/.test(f) && f !== "options.json"))
+            assert(
+              !fs
+                .readFileSync(
+                  path.join(root, ".cucumber-api-report", dir, file),
+                  "utf8",
+                )
+                .includes("project-policy-value"),
+              "project privacy applies before private hook evidence is persisted",
+            );
       results.push({
+        scenarioHooks: [...scenarioHookGroups.values()],
         mode,
         status: data.run.status,
         scenarios: data.scenarios.length,
@@ -731,6 +773,15 @@ BeforeStep(async function(){await exchange('cucumber-before-step')});AfterStep(a
         );
         const dir = path.join(root, "blob-" + n),
           files = fs.readdirSync(dir);
+        for (const f of files.filter(
+          (f) => f.startsWith("api-hooks-") && f.endsWith(".json"),
+        ))
+          assert(
+            !fs
+              .readFileSync(path.join(dir, f), "utf8")
+              .includes("project-policy-value"),
+            "shard companion applies project privacy",
+          );
         assert(
           files.some((f) => f.startsWith("api-hooks-") && f.endsWith(".json")),
           "native blob includes sanitized global hook companion",
@@ -828,6 +879,8 @@ BeforeStep(async function(){await exchange('cucumber-before-step')});AfterStep(a
     const summary = {
       status: "PASSED",
       platform: process.platform,
+      architecture: process.arch,
+      osRelease: os.release(),
       node: process.version,
       framework: kind,
       pw,
