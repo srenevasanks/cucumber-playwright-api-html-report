@@ -37,6 +37,8 @@ const fs = require("node:fs"),
     '<root password="quoted private value"/>',
     "<secret><value>nested-private</value></secret>",
     "<token>truncated-private",
+    '{"token":"quoted private value"}',
+    "{'password': 'quoted private value'}",
   ]) {
     const safe = cleanText(unsafe);
     for (const value of [

@@ -29,13 +29,13 @@ export function cleanText(value: string, options: CaptureOptions = {}): string {
     text = text.slice(0, r.start) + REDACTED + text.slice(r.end);
   return text
     .replace(
-      /((?:password|passwd|token|secret|authorization|cookie|api[_-]?key|credential|session|email)\s*[=:]\s*)(["'])([\s\S]*?)(?:\2|$)/gi,
+      /((?:password|passwd|token|secret|authorization|cookie|api[_-]?key|credential|session|email)["']?\s*[=:]\s*)(["'])([\s\S]*?)(?:\2|$)/gi,
       "$1$2[REDACTED]$2",
     )
     .replace(/(?:Bearer\s+)[\w.\-]+/gi, REDACTED)
     .replace(/eyJ[\w-]+\.[\w-]+(?:\.[\w-]+)?/g, REDACTED)
     .replace(
-      /((?:password|token|secret|authorization|cookie|api[_-]?key)\s*[=:]\s*)[^\s&,;"<>]+/gi,
+      /((?:password|token|secret|authorization|cookie|api[_-]?key)["']?\s*[=:]\s*)[^\s&,;"<>]+/gi,
       "$1[REDACTED]",
     )
     .slice(0, 4096);
