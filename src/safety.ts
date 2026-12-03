@@ -15,22 +15,47 @@ export function cleanText(value: string, options: CaptureOptions = {}): string {
   let text = value.replace(/\u001b\[[0-9;]*m/g, "");
   for (const secret of options.secretValues ?? [])
     if (secret) text = text.split(secret).join(REDACTED);
+  text = text.replace(/<([^\s/<>]+)[^>]*>/g, (tag, name) =>
+    sensitive(name, options)
+      ? tag
+          .replace(/(\s+[^\s=<>]+\s*=\s*)"[^"]*"/g, '$1"[REDACTED]"')
+          .replace(/(\s+[^\s=<>]+\s*=\s*)'[^']*'/g, "$1'[REDACTED]'")
+      : tag,
+  );
   const hidden: { start: number; end: number }[] = [];
-  for (const m of text.matchAll(/<([A-Za-z_][\w:.-]*)\b[^>]*>/g)) {
-    if (hidden.length >= 256) break;
-    if (sensitive(m[1], options)) {
-      const start = m.index! + m[0].length;
-      if (hidden.some((r) => start < r.end)) continue;
-      const end = text.toLowerCase().indexOf("</" + m[1].toLowerCase(), start);
-      hidden.push({ start, end: end < 0 ? text.length : end });
+  let active: { name: string; start: number; depth: number } | undefined;
+  for (const match of text.matchAll(/<(\/?)([^\s/<>]+)[^>]*>/g)) {
+    const closing = Boolean(match[1]),
+      name = match[2].toLowerCase(),
+      selfClosing = /\/\s*>$/.test(match[0]);
+    if (active) {
+      if (name === active.name) {
+        if (closing) active.depth--;
+        else if (!selfClosing) active.depth++;
+      }
+      if (active.depth === 0) {
+        hidden.push({ start: active.start, end: match.index! });
+        active = undefined;
+      }
+    } else if (!closing && !selfClosing && sensitive(name, options)) {
+      if (hidden.length >= 256) {
+        hidden.push({ start: match.index!, end: text.length });
+        break;
+      }
+      active = { name, start: match.index! + match[0].length, depth: 1 };
     }
   }
+  if (active) hidden.push({ start: active.start, end: text.length });
   for (const r of hidden.reverse())
     text = text.slice(0, r.start) + REDACTED + text.slice(r.end);
   return text
     .replace(
-      /((?:password|passwd|token|secret|authorization|cookie|api[_-]?key|credential|session|email)["']?\s*[=:]\s*)(["'])([\s\S]*?)(?:\2|$)/gi,
-      "$1$2[REDACTED]$2",
+      /((?:password|passwd|token|secret|authorization|cookie|api[_-]?key|credential|session|email)["']?\s*[=:]\s*)"(?:\\[\s\S]|[^"\\])*(?:"|$)/gi,
+      '$1"[REDACTED]"',
+    )
+    .replace(
+      /((?:password|passwd|token|secret|authorization|cookie|api[_-]?key|credential|session|email)["']?\s*[=:]\s*)'(?:\\[\s\S]|[^'\\])*(?:'|$)/gi,
+      "$1'[REDACTED]'",
     )
     .replace(/(?:Bearer\s+)[\w.\-]+/gi, REDACTED)
     .replace(/eyJ[\w-]+\.[\w-]+(?:\.[\w-]+)?/g, REDACTED)

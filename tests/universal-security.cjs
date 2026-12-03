@@ -32,6 +32,34 @@ const fs = require("node:fs"),
     "multi-response expressions cannot be attributed to one response",
   );
   const { cleanText } = await import("../dist/safety.js");
+  for (const value of [
+    "<token><token>inner-private</token>tail-private</token>",
+    '<token value="attribute-private"/>',
+    String.raw`{"token":"escaped\"quote-private"}`,
+    "<root>" +
+      Array.from({ length: 300 }, () => "<token>batch-private</token>").join(
+        "",
+      ) +
+      "</root>",
+  ]) {
+    const result = cleanText(value);
+    for (const secret of [
+      "inner-private",
+      "tail-private",
+      "attribute-private",
+      "quote-private",
+      "batch-private",
+    ])
+      assert(
+        !result.includes(secret),
+        "credential content cannot survive nested/escaped/limited sanitization",
+      );
+  }
+  assert(
+    !cleanText("<пароль>unicode-private</пароль>", {
+      sensitiveKeys: ["пароль"],
+    }).includes("unicode-private"),
+  );
   for (const unsafe of [
     "<root><token>xml-private-value</token></root>",
     '<root password="quoted private value"/>',
