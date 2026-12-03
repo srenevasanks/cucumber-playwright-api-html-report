@@ -266,6 +266,7 @@ const fs = require("node:fs"),
       .split("</script>")[0],
   );
   assert.equal(model.summary.calls, 1);
+  assert(html.includes("Test attempt durations · sum"));
   assert.equal(model.run.status, "FAILED");
   assert.equal(model.run.started, start.getTime());
   assert.equal(

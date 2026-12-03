@@ -13,7 +13,7 @@ export function renderReport(model: ExecutionModel): string {
     // Adapter terminology only: preserve approved markup, styles and interaction code.
     template = template
       .replaceAll("Gherkin", "Framework")
-      .replaceAll("Scenario durations · sum", "Measured step scopes · sum")
+      .replaceAll("Scenario durations · sum", "Test attempt durations · sum")
       .replaceAll("Other Cucumber status", "Other framework status")
       .replaceAll(
         "Cucumber Messages are authoritative",
