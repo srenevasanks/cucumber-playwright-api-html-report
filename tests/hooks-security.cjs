@@ -260,6 +260,33 @@ const fs = require("node:fs"),
         .filter((h) => h.scopeName.startsWith("primitive "))
         .every((h) => h.status === "FAILED"),
     );
+    const { currentRecorder } = await load("runtime-scope");
+    withHookScope(
+      { name: "unavailable operands", phase: "GLOBAL_SETUP" },
+      () => {
+        currentRecorder().unavailable("soft-assertion-outcome-unavailable");
+        currentRecorder().unavailable("private-warning-must-not-persist");
+      },
+    );
+    const warningsModel = new MessageCollector().finish();
+    addHookScopes(warningsModel);
+    assert(
+      warningsModel.warnings.some((w) => w.includes("public outcome counter")),
+    );
+    assert(
+      !JSON.stringify(warningsModel).includes(
+        "private-warning-must-not-persist",
+      ),
+    );
+    const warningsHook = readHookScopes().find(
+      (h) => h.scopeName === "unavailable operands",
+    );
+    assert.equal(
+      warningsHook.assertions.length,
+      0,
+      "unavailable outcomes do not invent assertions",
+    );
+    assert.equal(warningsHook.captureWarnings.length, 2);
     console.log(
       "Hook journal privacy, bounded omissions, malformed record isolation, true run scope, coordinate validation: PASSED",
     );

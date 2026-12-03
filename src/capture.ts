@@ -156,12 +156,18 @@ export class EvidenceRecorder {
     }
   }
   unavailable(reason: string): void {
-    this.warnings.push(reason);
+    const code = [
+      "async-soft-assertion",
+      "soft-assertion-outcome-unavailable",
+    ].includes(reason)
+      ? reason
+      : "assertion-outcome-unavailable";
+    this.warnings.push(code);
     void this.emit({
       schema: "cucumber-playwright-evidence",
       version: 1,
       kind: "warning",
-      reason,
+      reason: code,
     });
   }
   private async emit(value: unknown): Promise<void> {

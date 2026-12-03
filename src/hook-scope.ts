@@ -41,6 +41,14 @@ registerRecorderProvider(() => {
   return state ? (state.active ? state.recorder : null) : undefined;
 }, true);
 const ENV = "API_REPORT_HOOK_RUN";
+const captureWarnings: Record<string, string> = {
+  "assertion-outcome-unavailable":
+    "Hook evidence unavailable or omitted; raw warning details withheld.",
+  "async-soft-assertion":
+    "Asynchronous soft assertion operands unavailable; native execution result retained.",
+  "soft-assertion-outcome-unavailable":
+    "Soft assertion operands unavailable without a public outcome counter; native execution result retained.",
+};
 let callbackOrder = 0;
 function directory(): string | undefined {
   const target = process.env[ENV];
@@ -368,6 +376,15 @@ export function readHookScopes(
         };
         const records = new Map<string, OwnedEvidence>(),
           assertions: OwnedEvidence[] = [];
+        step.captureWarnings = Array.isArray(v.captureWarnings)
+          ? v.captureWarnings
+              .filter(
+                (w: unknown) =>
+                  typeof w === "string" &&
+                  Object.values(captureWarnings).includes(w),
+              )
+              .slice(0, 20)
+          : [];
         for (const value of v.records.slice(0, options.maxRecords ?? 10000)) {
           if (
             !value ||
@@ -375,7 +392,17 @@ export function readHookScopes(
             value.version !== 1
           )
             continue;
-          if (
+          if (value.kind === "warning") {
+            const reason = value.reason ?? value.message;
+            const warning =
+              (typeof reason === "string" &&
+              Object.hasOwn(captureWarnings, reason)
+                ? captureWarnings[reason]
+                : undefined) ??
+              "Hook evidence unavailable or omitted; raw warning details withheld.";
+            if (!step.captureWarnings?.includes(warning))
+              (step.captureWarnings ??= []).push(warning);
+          } else if (
             value.kind === "http" &&
             typeof value.id === "string" &&
             typeof value.url === "string" &&
@@ -442,6 +469,8 @@ export function addHookScopes(
   );
   for (const hook of hooks) {
     if (existing.has(hook.id)) continue;
+    for (const warning of new Set(hook.captureWarnings ?? []))
+      model.warnings.push((hook.scopeName ?? hook.phase) + ": " + warning);
     let omitted = 0;
     const retain = (value: unknown) => {
       const bytes = Buffer.byteLength(JSON.stringify(value));
