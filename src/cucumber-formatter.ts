@@ -4,7 +4,11 @@ import path from "node:path";
 import { MessageCollector, type ReportOptions } from "./model.js";
 import { renderReport } from "./render.js";
 import { executionIdentity, writeExecutionReport } from "./output.js";
-import { cleanupAutomaticOptions } from "./auto-options.js";
+import {
+  cleanupAutomaticOptions,
+  writeAutomaticOptions,
+} from "./auto-options.js";
+import { addHookScopes } from "./hook-scope.js";
 export default class CucumberApiFormatter extends Formatter {
   private sink?: string;
   constructor(options: any) {
@@ -18,6 +22,7 @@ export default class CucumberApiFormatter extends Formatter {
       ...settings
     }: ReportOptions & { privateFormatterSink?: string } = rawSettings;
     this.sink = privateFormatterSink;
+    if (settings.automaticCapture) writeAutomaticOptions(settings);
     const collector = new MessageCollector(settings);
     options.eventBroadcaster.on("envelope", (event: any) => {
       collector.consume(event);
@@ -29,6 +34,7 @@ export default class CucumberApiFormatter extends Formatter {
               "Public Cucumber formatter lifecycle",
               new Date(model.run.started ?? model.generated),
             );
+          addHookScopes(model, settings);
           model.execution = identity;
           writeExecutionReport(
             settings.outputDirectory ?? "reports",

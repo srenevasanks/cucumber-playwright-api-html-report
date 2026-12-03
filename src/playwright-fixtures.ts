@@ -22,6 +22,7 @@ export function instrumentTest<T extends { extend: any; info: () => TestInfo }>(
         const options = (info.project.metadata as any)?.apiReport ?? {};
         const recorder = createCapture({
           options,
+          errorCount: () => info.errors.length,
           attach: (body, contentType) => {
             const value = JSON.parse(body);
             const name =

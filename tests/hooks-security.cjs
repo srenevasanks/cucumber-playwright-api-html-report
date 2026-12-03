@@ -1,0 +1,75 @@
+const fs = require("node:fs"),
+  path = require("node:path"),
+  os = require("node:os"),
+  assert = require("node:assert/strict");
+(async () => {
+  const { pathToFileURL } = require("node:url");
+  const load = (f) =>
+    import(pathToFileURL(path.resolve(__dirname, "../dist", f + ".js")).href);
+  const { initializeHookScope, withHookScope, readHookScopes, addHookScopes } =
+    await load("hook-scope");
+  const { assertion } = await load("automatic-assertions");
+  const { MessageCollector } = await load("model");
+  const cwd = process.cwd(),
+    old = process.env.API_REPORT_HOOK_RUN;
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "api-hook-security-"));
+  try {
+    process.chdir(root);
+    initializeHookScope(
+      { maxRecords: 2, secretValues: ["private-hook-secret"] },
+      true,
+    );
+    await withHookScope(
+      { name: "safe private-hook-secret", phase: "GLOBAL_SETUP" },
+      async () => {
+        for (let i = 0; i < 5; i++)
+          assertion(
+            undefined,
+            "unit",
+            () => 7,
+            () => 7,
+            (a, e) => assert.equal(a, e),
+            "real equal",
+          );
+      },
+    );
+    const hooks = readHookScopes();
+    assert.equal(hooks.length, 1);
+    assert.equal(hooks[0].assertions.length, 2);
+    assert.equal(hooks[0].captureOmitted, 3);
+    assert.equal(hooks[0].status, "PASSED");
+    assert(!JSON.stringify(hooks).includes("private-hook-secret"));
+    const dir = process.env.API_REPORT_HOOK_RUN,
+      file = fs
+        .readdirSync(dir)
+        .find((f) => f !== "options.json" && f.endsWith(".json"));
+    const data = JSON.parse(fs.readFileSync(path.join(dir, file), "utf8"));
+    data.records.unshift(null, { schema: "bad" });
+    fs.writeFileSync(path.join(dir, file), JSON.stringify(data));
+    assert.equal(
+      readHookScopes()[0].assertions.length,
+      2,
+      "malformed record cannot discard unrelated genuine evidence",
+    );
+    const model = new MessageCollector().finish();
+    addHookScopes(model);
+    assert.equal(model.scenarios.length, 0);
+    assert.equal(model.runHooks.length, 1);
+    assert.equal(model.summary.omitted, 3);
+    assert(
+      model.warnings.some((w) => w.includes("hook evidence records omitted")),
+    );
+    process.env.API_REPORT_HOOK_RUN = path.join(root, "outside");
+    assert.throws(() => readHookScopes(), /Invalid hook evidence coordinate/);
+    console.log(
+      "Hook journal privacy, bounded omissions, malformed record isolation, true run scope, coordinate validation: PASSED",
+    );
+  } finally {
+    process.chdir(cwd);
+    if (old === undefined) delete process.env.API_REPORT_HOOK_RUN;
+    else process.env.API_REPORT_HOOK_RUN = old;
+  }
+})().catch((e) => {
+  console.error(e);
+  process.exitCode = 1;
+});

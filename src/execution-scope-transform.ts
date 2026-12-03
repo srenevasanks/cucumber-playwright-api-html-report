@@ -4,11 +4,13 @@ const virtualSources = new Map<string, ts.SourceFile>();
 const sourceCache = new Map<string, ts.SourceFile>();
 let priorProgram: ts.Program | undefined;
 let allowedSources: Set<string> | undefined;
+let namedCucumberHooks = false;
 const canonical = (file: string) => {
   const p = nodePath.resolve(file);
   return ts.sys.useCaseSensitiveFileNames ? p : p.toLowerCase();
 };
-export function setScopeSourceFiles(files: string[]): void {
+export function setScopeSourceFiles(files: string[], namedHooks = false): void {
+  namedCucumberHooks = namedHooks;
   allowedSources = new Set(files.map(canonical));
 }
 function bindSource(file: string, text: string) {
@@ -81,7 +83,7 @@ function bindSource(file: string, text: string) {
   };
 }
 type Callback = ts.ArrowFunction | ts.FunctionExpression;
-type Kind = "test" | "fixture" | "bdd";
+type Kind = "test" | "fixture" | "bdd" | "worker";
 /** Reversible public callback adaptation. Parameter patterns stay visible to the native fixture API. */
 export function transformExecutionScopes(file: string, text: string): string {
   if (text.includes("cucumber-playwright-api-html-report/execution-scope"))
@@ -131,6 +133,8 @@ export function transformExecutionScopes(file: string, text: string): string {
     return value;
   }
   const roots = new Set<string>(),
+    cucumberHooks = new Map<string, string>(),
+    cucumberNamespaces = new Set<string>(),
     namespaces = new Set<string>(),
     bddModules = new Set<string>(),
     bddFactories = new Set<string>(),
@@ -146,12 +150,18 @@ export function transformExecutionScopes(file: string, text: string): string {
     "After",
     "BeforeStep",
     "AfterStep",
+    "BeforeAll",
+    "AfterAll",
+    "BeforeWorker",
+    "AfterWorker",
   ]);
   const modules = new Set([
     "@playwright/test",
     "playwright-bdd",
     "cucumber-playwright-api-html-report/playwright-test",
     "cucumber-playwright-api-html-report/playwright-bdd",
+    "@cucumber/cucumber",
+    "cucumber-playwright-api-html-report/cucumber",
   ]);
   function binding(
     module: string,
@@ -161,6 +171,15 @@ export function transformExecutionScopes(file: string, text: string): string {
   ) {
     if (!modules.has(module)) return;
     const local = key(identifier);
+    if (
+      module === "@cucumber/cucumber" ||
+      module === "cucumber-playwright-api-html-report/cucumber"
+    ) {
+      if (imported === "BeforeAll" || imported === "AfterAll")
+        cucumberHooks.set(local, imported);
+      if (!imported || imported === "default") cucumberNamespaces.add(local);
+      return;
+    }
     const bdd = module.endsWith("playwright-bdd");
     if (imported === "test" || (!bdd && imported === "default"))
       roots.add(local);
@@ -346,14 +365,19 @@ export function transformExecutionScopes(file: string, text: string): string {
       undefined,
     );
   }
-  function wrap(fn: Callback, kind: Kind): void {
+  function wrap(
+    fn: Callback,
+    kind: Kind,
+    scope?: { name: string; phase: string },
+  ): void {
     if (ts.isFunctionExpression(fn) && fn.asteriskToken)
       throw Error("Generator callbacks cannot be safely scoped: " + file);
     const params = [...fn.parameters],
       intro: ts.Statement[] = [];
     const local = ts.factory.createIdentifier(infoPrefix + index++);
     let info: ts.Expression = local;
-    if (kind === "bdd") {
+    if (kind === "bdd" || kind === "worker") {
+      const fixtureName = kind === "worker" ? "$workerInfo" : "$testInfo";
       const first = params[0];
       if (first && !ts.isObjectBindingPattern(first.name))
         throw Error(
@@ -372,7 +396,7 @@ export function transformExecutionScopes(file: string, text: string): string {
           : [];
       const existing = elements.find(
         (b) =>
-          (b.propertyName?.getText(sf) ?? b.name.getText(sf)) === "$testInfo",
+          (b.propertyName?.getText(sf) ?? b.name.getText(sf)) === fixtureName,
       );
       if (existing && ts.isIdentifier(existing.name)) info = existing.name;
       else {
@@ -383,7 +407,7 @@ export function transformExecutionScopes(file: string, text: string): string {
         elements.push(
           ts.factory.createBindingElement(
             undefined,
-            ts.factory.createIdentifier("$testInfo"),
+            ts.factory.createIdentifier(fixtureName),
             local,
           ),
         );
@@ -460,12 +484,20 @@ export function transformExecutionScopes(file: string, text: string): string {
     const async = fn.modifiers?.some(
       (m) => m.kind === ts.SyntaxKind.AsyncKeyword,
     );
+    const fixtureUse = kind === "fixture" ? params[1]?.name : undefined;
+    if (kind === "fixture" && (!fixtureUse || !ts.isIdentifier(fixtureUse)))
+      throw Error(
+        "Fixture use must be an explicit function binding for safe adaptation: " +
+          file,
+      );
     const operation = ts.factory.createArrowFunction(
       async
         ? [ts.factory.createModifier(ts.SyntaxKind.AsyncKeyword)]
         : undefined,
       undefined,
-      [],
+      fixtureUse && ts.isIdentifier(fixtureUse)
+        ? [parameter(ts.factory.createIdentifier(fixtureUse.text))]
+        : [],
       undefined,
       ts.factory.createToken(ts.SyntaxKind.EqualsGreaterThanToken),
       ts.factory.createBlock([...intro, ...body], true),
@@ -476,10 +508,45 @@ export function transformExecutionScopes(file: string, text: string): string {
           ts.factory.createCallExpression(
             ts.factory.createPropertyAccessExpression(
               ts.factory.createIdentifier(alias),
-              "withTestInfoScope",
+              kind === "fixture" ? "withFixtureInfoScope" : "withTestInfoScope",
             ),
             undefined,
-            [info, operation],
+            [
+              info,
+              ...(fixtureUse && ts.isIdentifier(fixtureUse)
+                ? [ts.factory.createIdentifier(fixtureUse.text)]
+                : []),
+              operation,
+              ...(scope
+                ? [
+                    ts.factory.createObjectLiteralExpression([
+                      ts.factory.createPropertyAssignment(
+                        "name",
+                        ts.factory.createStringLiteral(scope.name),
+                      ),
+                      ts.factory.createPropertyAssignment(
+                        "phase",
+                        ts.factory.createStringLiteral(scope.phase),
+                      ),
+                      ts.factory.createPropertyAssignment(
+                        "file",
+                        ts.factory.createStringLiteral(
+                          nodePath
+                            .relative(process.cwd(), file)
+                            .replaceAll("\\", "/"),
+                        ),
+                      ),
+                      ts.factory.createPropertyAssignment(
+                        "line",
+                        ts.factory.createNumericLiteral(
+                          sf.getLineAndCharacterOfPosition(fn.getStart(sf))
+                            .line + 1,
+                        ),
+                      ),
+                    ]),
+                  ]
+                : []),
+            ],
           ),
         ),
       ],
@@ -518,9 +585,15 @@ export function transformExecutionScopes(file: string, text: string): string {
       value: printer.printNode(ts.EmitHint.Expression, updated, sf),
     });
   }
-  function inline(n: ts.Node | undefined, kind: Kind, required = true): void {
+  function inline(
+    n: ts.Node | undefined,
+    kind: Kind,
+    required = true,
+    scope?: { name: string; phase: string },
+  ): void {
     if (!n) return;
-    if (ts.isArrowFunction(n) || ts.isFunctionExpression(n)) wrap(n, kind);
+    if (ts.isArrowFunction(n) || ts.isFunctionExpression(n))
+      wrap(n, kind, scope);
     else if (required)
       throw Error(
         "Referenced or opaque callbacks cannot be safely scoped automatically: " +
@@ -529,6 +602,62 @@ export function transformExecutionScopes(file: string, text: string): string {
   }
   function visit(n: ts.Node): void {
     if (ts.isCallExpression(n)) {
+      const cp = path(n.expression);
+      const cucumberName =
+        cp?.length === 1
+          ? cucumberHooks.get(cp[0])
+          : cp?.length === 2 &&
+              cucumberNamespaces.has(cp[0]) &&
+              ["BeforeAll", "AfterAll"].includes(cp[1])
+            ? cp[1]
+            : undefined;
+      if (cucumberName) {
+        const fn = n.arguments.at(-1);
+        if (!fn) throw Error("Missing run hook callback");
+        const opts =
+          n.arguments.length > 1 && ts.isObjectLiteralExpression(n.arguments[0])
+            ? n.arguments[0]
+            : undefined;
+        const name = opts?.properties.find(
+          (p) => ts.isPropertyAssignment(p) && p.name.getText(sf) === "name",
+        );
+        let label =
+          name &&
+          ts.isPropertyAssignment(name) &&
+          ts.isStringLiteral(name.initializer)
+            ? name.initializer.text
+            : cucumberName;
+        const addName =
+          namedCucumberHooks && !name && (n.arguments.length === 1 || opts);
+        if (addName)
+          label =
+            cucumberName +
+            " · " +
+            nodePath.relative(process.cwd(), file).replaceAll("\\", "/") +
+            ":" +
+            (sf.getLineAndCharacterOfPosition(n.getStart(sf)).line + 1);
+        if (addName && opts)
+          edits.push({
+            start: opts.getStart(sf) + 1,
+            end: opts.getStart(sf) + 1,
+            value: "name:" + JSON.stringify(label) + ",",
+          });
+        const meta = {
+          name: label,
+          phase:
+            cucumberName === "BeforeAll"
+              ? "CUCUMBER_BEFORE_ALL"
+              : "CUCUMBER_AFTER_ALL",
+          file,
+          line: sf.getLineAndCharacterOfPosition(n.getStart(sf)).line + 1,
+        };
+        edits.push({
+          start: fn.getStart(sf),
+          end: fn.end,
+          value: `${addName && !opts ? "{name:" + JSON.stringify(label) + "}," : ""}${alias}.wrapRunHook(${fn.getText(sf)},${JSON.stringify(meta)})`,
+        });
+        return;
+      }
       const p = nativePath(n.expression);
       if (
         p &&
@@ -544,6 +673,10 @@ export function transformExecutionScopes(file: string, text: string): string {
               ts.isArrayLiteralExpression(value) ? value.elements[0] : value,
               "fixture",
               false,
+              {
+                name: "Fixture " + property.name.getText(sf),
+                phase: "FIXTURE",
+              },
             );
           }
       } else if (
@@ -557,7 +690,17 @@ export function transformExecutionScopes(file: string, text: string): string {
       ) {
         const last = n.arguments.at(-1);
         if (last && (ts.isArrowFunction(last) || ts.isFunctionExpression(last)))
-          inline(last, "test");
+          inline(
+            last,
+            "test",
+            true,
+            p?.[0] === "beforeAll" || p?.[0] === "afterAll"
+              ? {
+                  name: p[0],
+                  phase: p[0] === "beforeAll" ? "BEFORE_ALL" : "AFTER_ALL",
+                }
+              : undefined,
+          );
         else if (
           last &&
           (!p.length ||
@@ -576,9 +719,22 @@ export function transformExecutionScopes(file: string, text: string): string {
           sp &&
           ((sp.length === 1 && steps.has(sp[0])) ||
             (sp.length === 2 && bddObjects.has(sp[0]) && stepNames.has(sp[1])))
-        )
-          inline(n.arguments.at(-1), "bdd");
-        else if (
+        ) {
+          const hookName = ts.isPropertyAccessExpression(n.expression)
+            ? n.expression.name.text
+            : ts.isIdentifier(n.expression)
+              ? n.expression.text
+              : "";
+          const worker = /^(BeforeAll|AfterAll|BeforeWorker|AfterWorker)$/.test(
+            hookName,
+          );
+          inline(
+            n.arguments.at(-1),
+            worker ? "worker" : "bdd",
+            true,
+            worker ? { name: hookName, phase: "BDD_WORKER_HOOK" } : undefined,
+          );
+        } else if (
           ts.isPropertyAccessExpression(n.expression) &&
           ts.isCallExpression(n.expression.expression) &&
           isFactory(n.expression.expression.expression) &&
@@ -600,5 +756,64 @@ export function transformExecutionScopes(file: string, text: string): string {
     ? `const ${alias}=require("cucumber-playwright-api-html-report/execution-scope");\n`
     : `import * as ${alias} from "cucumber-playwright-api-html-report/execution-scope";\n`;
   const at = text.startsWith("#!") ? text.indexOf("\n") + 1 : 0;
-  return text.slice(0, at) + prelude + text.slice(at);
+  text = text.slice(0, at) + prelude + text.slice(at);
+  // Public Cucumber source references describe the resulting registration call site.
+  const finalSource = ts.createSourceFile(
+      file,
+      text,
+      ts.ScriptTarget.Latest,
+      true,
+    ),
+    coordinates: { start: number; end: number; value: string }[] = [];
+  const seen = new Set<string>();
+  function locate(n: ts.Node): void {
+    if (
+      ts.isCallExpression(n) &&
+      ts.isPropertyAccessExpression(n.expression) &&
+      n.expression.expression.getText(finalSource) === alias &&
+      n.expression.name.text === "wrapRunHook" &&
+      n.arguments[1] &&
+      ts.isObjectLiteralExpression(n.arguments[1])
+    ) {
+      const meta = n.arguments[1],
+        phase = meta.properties.find(
+          (p) =>
+            ts.isPropertyAssignment(p) &&
+            p.name.getText(finalSource).replaceAll('"', "") === "phase",
+        ),
+        line = meta.properties.find(
+          (p) =>
+            ts.isPropertyAssignment(p) &&
+            p.name.getText(finalSource).replaceAll('"', "") === "line",
+        );
+      if (
+        phase &&
+        ts.isPropertyAssignment(phase) &&
+        line &&
+        ts.isPropertyAssignment(line)
+      ) {
+        const number =
+          finalSource.getLineAndCharacterOfPosition(
+            n.parent.getStart(finalSource),
+          ).line + 1;
+        const id = phase.initializer.getText(finalSource) + ":" + number;
+        if (seen.has(id))
+          throw Error(
+            "Multiple run hooks on the same source line cannot be safely correlated: " +
+              file,
+          );
+        seen.add(id);
+        coordinates.push({
+          start: line.initializer.getStart(finalSource),
+          end: line.initializer.end,
+          value: String(number),
+        });
+      }
+    }
+    ts.forEachChild(n, locate);
+  }
+  locate(finalSource);
+  for (const e of coordinates.sort((a, b) => b.start - a.start))
+    text = text.slice(0, e.start) + e.value + text.slice(e.end);
+  return text;
 }

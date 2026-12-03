@@ -14,6 +14,7 @@ import {
 } from "./execution-scope-transform.js";
 import { detectFramework, type Framework } from "./framework-detection.js";
 import { cleanupAutomaticOptions } from "./auto-options.js";
+import { structuredConfiguration } from "./structured-config.js";
 type Change = { file: string; before: string | null; after: string };
 type Entry = {
   file: string;
@@ -24,7 +25,7 @@ type Entry = {
 type State = {
   version: 1;
   integrationRevision?: number;
-  adapterSchema?: 1 | 2;
+  adapterSchema?: 1 | 2 | 3;
   framework?: Framework;
   entries: Entry[];
   build: boolean;
@@ -131,31 +132,7 @@ function transform(
     "@playwright/test": "playwright-test",
     "playwright-bdd": "playwright-bdd",
   };
-  const registrations = new Set<string>(["setWorldConstructor"]);
-  function findImports(n: ts.Node): void {
-    if (
-      ts.isImportSpecifier(n) &&
-      (n.propertyName?.text ?? n.name.text) === "setWorldConstructor"
-    )
-      registrations.add(n.name.text);
-    ts.forEachChild(n, findImports);
-  }
-  findImports(sf);
-  let customWorld = false;
-  function findRegistration(n: ts.Node): void {
-    if (
-      ts.isCallExpression(n) &&
-      ((ts.isIdentifier(n.expression) &&
-        registrations.has(n.expression.text)) ||
-        (ts.isPropertyAccessExpression(n.expression) &&
-          n.expression.name.text === "setWorldConstructor"))
-    )
-      customWorld = true;
-    ts.forEachChild(n, findRegistration);
-  }
-  findRegistration(sf);
-  if (customWorld && framework === "cucumber")
-    map["@cucumber/cucumber"] = "cucumber";
+  if (framework === "cucumber") map["@cucumber/cucumber"] = "cucumber";
   function visit(n: ts.Node): void {
     let s: ts.Node | undefined;
     if (ts.isImportDeclaration(n) && !n.importClause?.isTypeOnly)
@@ -180,10 +157,9 @@ function transform(
   visit(sf);
   for (const e of edits.sort((a, b) => b.start - a.start))
     text = text.slice(0, e.start) + e.value + text.slice(e.end);
-  return transformAssertions(
-    file,
-    framework === "cucumber" ? text : transformExecutionScopes(file, text),
-  );
+  return framework === "cucumber"
+    ? transformExecutionScopes(file, transformAssertions(file, text))
+    : transformAssertions(file, transformExecutionScopes(file, text));
 }
 async function approve(changes: Change[], doBuild: boolean): Promise<boolean> {
   console.log("Proposed automatic integration (business code is preserved):");
@@ -308,7 +284,7 @@ async function setup(): Promise<void> {
             e.file +
             ". Review before running setup/rollback.",
         );
-    if (state.adapterSchema !== 2 || !state.framework)
+    if (state.adapterSchema !== 3 || !state.framework)
       throw Error(
         "Legacy integration must be rolled back before running setup for the new adapters. Original backups are retained; no files changed.",
       );
@@ -343,16 +319,6 @@ async function setup(): Promise<void> {
       version +
       "; existing dependencies will not be upgraded.",
   );
-  if (
-    framework === "cucumber" &&
-    requested < 0 &&
-    ["cucumber.json", "cucumber.yaml", "cucumber.yml"].some((file) =>
-      fs.existsSync(path.join(root, file)),
-    )
-  )
-    throw Error(
-      "Existing JSON/YAML Cucumber configuration cannot be safely wrapped by this adapter. No files changed.",
-    );
   const candidates =
     framework !== "cucumber"
       ? [
@@ -370,6 +336,9 @@ async function setup(): Promise<void> {
           "cucumber.mts",
           "cucumber.cts",
           "cucumber.ts",
+          "cucumber.json",
+          "cucumber.yaml",
+          "cucumber.yml",
         ];
   const configs = candidates.filter((n) => fs.existsSync(path.join(root, n)));
   if (requested < 0 && configs.length > 1)
@@ -385,7 +354,8 @@ async function setup(): Promise<void> {
           : pkg.type === "module"
             ? "cucumber.mjs"
             : "cucumber.cjs"));
-  if (!/\.[cm]?[jt]s$/.test(config))
+  const structured = framework === "cucumber" && /\.(json|ya?ml)$/.test(config);
+  if (!/\.[cm]?[jt]s$/.test(config) && !structured)
     throw Error(
       "Only JavaScript/TypeScript Cucumber configuration is supported for safe wrapping",
     );
@@ -407,7 +377,10 @@ async function setup(): Promise<void> {
   }
   const changes: Change[] = [];
   const sourceFiles = sources(root, excluded);
-  if (framework !== "cucumber") setScopeSourceFiles(sourceFiles);
+  setScopeSourceFiles(
+    sourceFiles,
+    framework === "cucumber" && /^13\./.test(version),
+  );
   for (const file of sourceFiles) {
     if (relative(file) === config) continue;
     const before = fs.readFileSync(file, "utf8");
@@ -432,8 +405,9 @@ async function setup(): Promise<void> {
       : {},
   );
   const api = framework === "cucumber" ? "auto-config" : "playwright-config";
-  const wrapper =
-    framework === "cucumber"
+  const wrapper = structured
+    ? structuredConfiguration(original ?? "{}", ext)
+    : framework === "cucumber"
       ? esm
         ? 'import {fileURLToPath} from "node:url";\nimport {configurationFile} from "cucumber-playwright-api-html-report/auto-config";\nexport default async () => configurationFile(fileURLToPath(new URL(' +
           JSON.stringify(importPath) +
@@ -452,12 +426,12 @@ async function setup(): Promise<void> {
           JSON.stringify(importPath) +
           ';\nimport {withPlaywrightReport} from "cucumber-playwright-api-html-report/' +
           api +
-          '";\nexport default withPlaywrightReport(original);\n'
+          '";\nexport default withPlaywrightReport(original,new URL(import.meta.url));\n'
         : "const original=require(" +
           JSON.stringify(importPath) +
           ');const {withPlaywrightReport}=require("cucumber-playwright-api-html-report/' +
           api +
-          '");module.exports=original.default?{...original,default:withPlaywrightReport(original.default)}:withPlaywrightReport(original);\n';
+          '");module.exports=original.default?{...original,default:withPlaywrightReport(original.default,__filename)}:withPlaywrightReport(original,__filename);\n';
   const defaultConfig = esm ? "export default {};\n" : "module.exports={};\n";
   changes.push(
     {
@@ -506,7 +480,7 @@ async function setup(): Promise<void> {
   const state: State = {
     version: 1,
     integrationRevision: 2,
-    adapterSchema: 2,
+    adapterSchema: 3,
     framework,
     entries: [],
     build: doBuild,

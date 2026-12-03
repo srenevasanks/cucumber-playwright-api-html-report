@@ -20,13 +20,10 @@ import {
   type ReportOptions,
   type Attempt,
 } from "./model.js";
-import {
-  cleanText,
-  structured,
-  safeError,
-  safeURL,
-  headers,
-} from "./safety.js";
+import { cleanText, safeError } from "./safety.js";
+import { normalizeEvidence } from "./normalize-evidence.js";
+import { addHookScopes, readHookScopes } from "./hook-scope.js";
+import { mergeHookDirectory } from "./hook-finalize.js";
 import { renderReport } from "./render.js";
 import { executionIdentity, writeExecutionReport } from "./output.js";
 const status = (s: string) =>
@@ -43,17 +40,7 @@ const count = (items: string[]) =>
     (r, k) => ((r[k] = (r[k] ?? 0) + 1), r),
     {},
   );
-const normalizedHeaders = (value: unknown, options: ReportOptions) =>
-  value && typeof value === "object" && !Array.isArray(value)
-    ? headers(
-        Object.fromEntries(
-          Object.entries(value)
-            .slice(0, 100)
-            .filter(([, v]) => typeof v === "string"),
-        ),
-        options,
-      )
-    : "Unavailable or omitted";
+
 type BddMetadata = { uri: string; tags: string[]; line?: number };
 export default class ApiPlaywrightReporter implements Reporter {
   private suite?: Suite;
@@ -76,6 +63,10 @@ export default class ApiPlaywrightReporter implements Reporter {
   >();
   private errors: string[] = [];
   private omitted = 0;
+  private runOutcomes = new Map<
+    string,
+    { status: string; error?: string; duration: number | null }
+  >();
   constructor(private options: ReportOptions = {}) {}
   onBegin(_config: FullConfig, suite: Suite) {
     // Titles/diagnostics must obey the same explicitly configured secret policy as capture.
@@ -116,8 +107,10 @@ export default class ApiPlaywrightReporter implements Reporter {
       }
     };
     visit(result.steps);
-    const meaningful = nativeSteps.filter((st) =>
-      ["test.step", "hook"].includes(st.category),
+    const meaningful = nativeSteps.filter(
+      (st) =>
+        ["test.step", "hook", "fixture"].includes(st.category) &&
+        !/^_apiReport/.test(st.title),
     );
     const stepMap = new Map<TestStep, ExecutionStep>();
     for (const [i, st] of meaningful.entries())
@@ -126,8 +119,13 @@ export default class ApiPlaywrightReporter implements Reporter {
         text: cleanText(st.title, this.options),
         keyword: "", // Public native titles already include any BDD keyword.
         semantic: "",
-        kind: st.category === "hook" ? "hook" : "step",
-        phase: st.category === "hook" ? "PLAYWRIGHT_HOOK" : "PLAYWRIGHT_STEP",
+        kind: st.category === "test.step" ? "step" : "hook",
+        phase:
+          st.category === "fixture"
+            ? "PLAYWRIGHT_FIXTURE"
+            : st.category === "hook"
+              ? "PLAYWRIGHT_HOOK"
+              : "PLAYWRIGHT_STEP",
         sourceFile: st.location
           ? cleanText(path.basename(st.location.file), this.options)
           : undefined,
@@ -141,27 +139,86 @@ export default class ApiPlaywrightReporter implements Reporter {
       });
     const root: ExecutionStep = {
       id: test.id + ":" + result.retry + ":body",
-      text: "Test body (no public named-step association)",
+      text:
+        result.status === "interrupted"
+          ? "Execution interrupted (native runner)"
+          : result.status === "timedOut"
+            ? "Execution timed out (native runner)"
+            : "Test body (no public named-step association)",
       keyword: "",
       semantic: "",
       kind: "step",
       phase: "TEST_BODY",
       status: status(result.status),
       duration: result.duration,
-      error: result.errors.length
-        ? result.errors.map((e) => safeError(e, this.options)).join("\n")
-        : undefined,
+      error:
+        result.status === "interrupted"
+          ? "The native runner reported an interrupted execution."
+          : result.status === "timedOut"
+            ? "The native runner reported an execution timeout."
+            : result.errors.length
+              ? result.errors.map((e) => safeError(e, this.options)).join("\n")
+              : undefined,
       calls: [],
       assertions: [],
       attachments: [],
     };
     const ownerByName = new Map<string, ExecutionStep>();
+    const workerHooks = (
+      nativeSteps.some((s) => s.category === "fixture" && s.error)
+        ? readHookScopes(this.options)
+        : []
+    ).filter(
+      (h) =>
+        h.phase === "WORKER_FIXTURE" && h.worker === String(result.workerIndex),
+    );
+    for (const st of nativeSteps.filter(
+      (s) => s.category === "fixture" && s.error,
+    )) {
+      // Public fixture titles differ between supported runner versions.
+      const name = st.title
+        .replace(/^fixture:\s*/, "")
+        .replace(/^Fixture "([^"]+)"$/, "$1");
+      const candidates = workerHooks.filter(
+        (h) => h.scopeName === "Fixture " + name,
+      );
+      if (candidates.length === 1)
+        this.runOutcomes.set(candidates[0].id, {
+          status: "FAILED",
+          error: safeError(st.error!, this.options),
+          duration: st.duration,
+        });
+    }
     for (const st of nativeSteps) {
       let parent: TestStep | undefined = st;
       while (parent && !stepMap.has(parent)) parent = parent.parent;
       const owner = parent ? stepMap.get(parent)! : root;
       for (const att of st.attachments ?? []) ownerByName.set(att.name, owner);
     }
+    for (const att of result.attachments)
+      if (att.contentType === "application/vnd.api-report-scope+json")
+        try {
+          const body =
+            att.body ??
+            (att.path && fs.statSync(att.path).size < 1024
+              ? fs.readFileSync(att.path)
+              : undefined);
+          const value = body && JSON.parse(body.toString());
+          const owner = ownerByName.get(att.name);
+          if (typeof value?.id === "string" && owner)
+            this.runOutcomes.set("run:" + value.id, {
+              status:
+                result.status === "skipped"
+                  ? "SKIPPED"
+                  : owner.error
+                    ? "FAILED"
+                    : owner.status,
+              error: owner.error,
+              duration: owner.duration,
+            });
+        } catch {
+          /* invalid scope marker cannot establish ownership */
+        }
     const records = new Map<string, { value: any; owner: ExecutionStep }>();
     const assertionRecords: { value: any; owner: ExecutionStep }[] = [];
     let bytes = 0;
@@ -223,120 +280,21 @@ export default class ApiPlaywrightReporter implements Reporter {
             assertionRecords.push({ value: v, owner });
         } else if (v.kind === "capture-warning" || v.kind === "warning")
           this.errors.push(
-            "Capture limits or an unavailable request omitted evidence",
+            v.reason === "async-soft-assertion"
+              ? "Asynchronous soft matcher operands are unavailable; native errors are retained."
+              : v.reason === "soft-assertion-outcome-unavailable"
+                ? "Soft matcher outcome unavailable in this execution scope; native errors are retained."
+                : "Capture limits or an unavailable request omitted evidence",
           );
       } catch {
         this.errors.push("Malformed API evidence omitted");
       }
     }
-    const calls = [...records.values()]
-      .slice(0, this.options.maxRecords ?? 10000)
-      .map(({ value, owner }) => {
-        const normalizedBody = (input: any) => ({
-          state: cleanText(
-            typeof input?.state === "string" ? input.state : "unavailable",
-            this.options,
-          ),
-          value:
-            typeof input?.value === "string" && !this.options.textBodies
-              ? "[OMITTED: text policy]"
-              : input?.value === undefined
-                ? undefined
-                : structured(input.value, this.options),
-          bytes: typeof input?.bytes === "number" ? input.bytes : undefined,
-        });
-        const c: HttpEvidence = {
-          schema: "cucumber-playwright-evidence",
-          version: 1,
-          kind: "http",
-          id: cleanText(value.id, this.options),
-          phase: value.phase === "complete" ? "complete" : "started",
-          order: value.order,
-          started: Number.isFinite(value.started) ? value.started : 0,
-          elapsed: value.elapsed,
-          method: cleanText(value.method, this.options)
-            .replace(/[^A-Z]/g, "")
-            .slice(0, 16),
-          ...safeURL(value.url, this.options),
-          request: {
-            source: cleanText(
-              String(value.request.source ?? "Unavailable"),
-              this.options,
-            ),
-            headers: normalizedHeaders(value.request.headers, this.options),
-            body: normalizedBody(value.request.body),
-            params: structured(value.request.params, this.options),
-            encoding: [
-              "json",
-              "text",
-              "form",
-              "binary",
-              "multipart",
-              "none",
-            ].includes(value.request.encoding)
-              ? value.request.encoding
-              : undefined,
-            bodyPresent:
-              typeof value.request.bodyPresent === "boolean"
-                ? value.request.bodyPresent
-                : undefined,
-            maxRedirects:
-              Number.isInteger(value.request.maxRedirects) &&
-              value.request.maxRedirects >= 0
-                ? value.request.maxRedirects
-                : undefined,
-          },
-          response: {
-            status: value.response.status,
-            headers: normalizedHeaders(value.response.headers, this.options),
-            body: normalizedBody(value.response.body),
-          },
-          error: value.error
-            ? "Request threw without a returned APIResponse. Raw details omitted."
-            : undefined,
-          warnings: Array.isArray(value.warnings)
-            ? value.warnings
-                .slice(0, 16)
-                .map((w: unknown) => cleanText(String(w), this.options))
-            : [],
-        };
-        owner.calls.push(c);
-        return c;
-      });
-    const assertions = assertionRecords.map(({ value, owner }) => {
-      const v: AssertionEvidence = {
-        schema: "cucumber-playwright-evidence",
-        version: 1,
-        kind: "assertion",
-        id: cleanText(value.id, this.options),
-        callId:
-          typeof value.callId === "string"
-            ? cleanText(value.callId, this.options)
-            : undefined,
-        passed: value.passed,
-        description: cleanText(
-          String(value.description ?? "Assertion"),
-          this.options,
-        ),
-        subject: cleanText(
-          String(value.subject ?? "unspecified"),
-          this.options,
-        ),
-        expected: structured(
-          value.expected,
-          this.options,
-          String(value.subject ?? ""),
-        ),
-        actual: structured(
-          value.actual,
-          this.options,
-          String(value.subject ?? ""),
-        ),
-      };
-      if (v.callId && !calls.some((c) => c.id === v.callId)) delete v.callId;
-      owner.assertions.push(v);
-      return v;
-    });
+    const { calls, assertions } = normalizeEvidence(
+      records,
+      assertionRecords,
+      this.options,
+    );
     const steps = [
       ...stepMap.values(),
       ...(root.calls.length ||
@@ -388,7 +346,7 @@ export default class ApiPlaywrightReporter implements Reporter {
     model.adapter = "playwright";
     model.warnings = [
       "Native Playwright suite/step metadata; Gherkin metadata is unavailable unless supplied by the BDD runner.",
-      "Native capture uses the live public TestInfo callback scope. Global work without that scope and work after its test ends are unavailable; no later-test association is inferred.",
+      "Evidence follows public test, hook and worker scopes. Unscoped work or work after its scope closes is omitted; no later-test association is inferred.",
       ...new Set(this.errors.slice(0, 200)),
       ...(this.omitted
         ? ["Evidence omitted by attachment or record limits: " + this.omitted]
@@ -557,6 +515,35 @@ export default class ApiPlaywrightReporter implements Reporter {
         p99: percentile(timings, 0.99),
       },
     };
+    const mergeDirectory = mergeHookDirectory();
+    addHookScopes(
+      model,
+      this.options,
+      mergeDirectory ? readHookScopes(this.options, mergeDirectory) : [],
+    );
+    for (const hook of model.runHooks) {
+      const native = this.runOutcomes.get(hook.id);
+      if (
+        native &&
+        (native.error ||
+          hook.status === "UNKNOWN" ||
+          (hook.status === "FAILED" && native.status === "SKIPPED"))
+      ) {
+        hook.status = native.status;
+        hook.error = native.error;
+        hook.duration = native.duration;
+      }
+    }
+    model.summary.hooks = count([
+      ...aa.flatMap((a) =>
+        a.steps.filter((s) => s.kind === "hook").map((s) => s.status),
+      ),
+      ...model.runHooks.map((h) => h.status),
+    ]);
+    if (!model.runHooks.some((h) => h.status === "UNKNOWN"))
+      model.warnings = model.warnings.filter(
+        (w) => !w.startsWith("A run/worker hook did not complete"),
+      );
     for (const f of model.features) {
       const ss = model.scenarios.filter((s) => s.featureId === f.id);
       f.scenarios = ss.length;

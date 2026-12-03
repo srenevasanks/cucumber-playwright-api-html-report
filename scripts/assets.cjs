@@ -34,7 +34,7 @@ fs.writeFileSync(
 );
 fs.writeFileSync(
   "dist/cucumber-adapter.cjs",
-  'const original=require("@cucumber/cucumber");const {setWorldConstructor}=require("./cucumber-adapter.js");module.exports={...original,setWorldConstructor};\n',
+  'const original=require("@cucumber/cucumber");const {setWorldConstructor,setDefinitionFunctionWrapper}=require("./cucumber-adapter.js");module.exports={...original,setWorldConstructor,setDefinitionFunctionWrapper};\n',
 );
 
 for (const file of ["formatter", "capture", "model", "render", "output"])

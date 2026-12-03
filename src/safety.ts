@@ -15,7 +15,23 @@ export function cleanText(value: string, options: CaptureOptions = {}): string {
   let text = value.replace(/\u001b\[[0-9;]*m/g, "");
   for (const secret of options.secretValues ?? [])
     if (secret) text = text.split(secret).join(REDACTED);
+  const hidden: { start: number; end: number }[] = [];
+  for (const m of text.matchAll(/<([A-Za-z_][\w:.-]*)\b[^>]*>/g)) {
+    if (hidden.length >= 256) break;
+    if (sensitive(m[1], options)) {
+      const start = m.index! + m[0].length;
+      if (hidden.some((r) => start < r.end)) continue;
+      const end = text.toLowerCase().indexOf("</" + m[1].toLowerCase(), start);
+      hidden.push({ start, end: end < 0 ? text.length : end });
+    }
+  }
+  for (const r of hidden.reverse())
+    text = text.slice(0, r.start) + REDACTED + text.slice(r.end);
   return text
+    .replace(
+      /((?:password|passwd|token|secret|authorization|cookie|api[_-]?key|credential|session|email)\s*[=:]\s*)(["'])([\s\S]*?)(?:\2|$)/gi,
+      "$1$2[REDACTED]$2",
+    )
     .replace(/(?:Bearer\s+)[\w.\-]+/gi, REDACTED)
     .replace(/eyJ[\w-]+\.[\w-]+(?:\.[\w-]+)?/g, REDACTED)
     .replace(

@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import type { CaptureOptions } from "./safety.js";
+import { initializeHookScope } from "./hook-scope.js";
 function coordinates() {
   const directory = path.resolve(process.cwd(), ".cucumber-api-report");
   if (fs.existsSync(directory) && fs.lstatSync(directory).isSymbolicLink())
@@ -23,6 +24,7 @@ function coordinates() {
   };
 }
 export function writeAutomaticOptions(options: CaptureOptions): void {
+  initializeHookScope(options, true);
   const { directory } = coordinates();
   const file = path.join(directory, "runtime-" + randomUUID() + ".json");
   process.env.CUCUMBER_API_REPORT_SETTINGS = file;

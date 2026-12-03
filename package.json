@@ -106,8 +106,8 @@
     "@cucumber/cucumber": ">=12.2.0 <14",
     "@playwright/test": ">=1.56.1 <1.66",
     "playwright": ">=1.56.1 <1.66",
-    "playwright-core": ">=1.56.1 <1.66",
-    "playwright-bdd": ">=8.4.1 <10"
+    "playwright-bdd": ">=8.4.1 <10",
+    "playwright-core": ">=1.56.1 <1.66"
   },
   "peerDependenciesMeta": {
     "playwright": {
@@ -128,7 +128,8 @@
   },
   "dependencies": {
     "@cucumber/messages": "34.2.1",
-    "typescript": "6.0.3"
+    "typescript": "6.0.3",
+    "yaml": "2.9.1"
   },
   "devDependencies": {
     "@cucumber/cucumber": "13.3.0",

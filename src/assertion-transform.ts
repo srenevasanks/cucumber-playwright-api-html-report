@@ -11,8 +11,27 @@ export function transformAssertions(file: string, text: string): string {
   const asserts = new Set<string>(),
     named = new Map<string, string>(),
     expects = new Set<string>(),
-    expectNamespaces = new Set<string>();
+    expectNamespaces = new Set<string>(),
+    queryFunctions = new Map<string, string>(),
+    queryNamespaces = new Map<string, string>(),
+    xmlParsers = new Set<string>();
   function binding(module: string, name: string, imported?: string) {
+    if (module === "jsonpath-plus") {
+      if (imported === "JSONPath") queryFunctions.set(name, "plus");
+      else if (!imported || imported === "default")
+        queryNamespaces.set(name, "plus");
+    }
+    if (module === "jsonpath" || module === "xpath") {
+      if (
+        imported &&
+        ["query", "value", "select", "select1"].includes(imported)
+      )
+        queryFunctions.set(name, module);
+      else if (!imported || imported === "default")
+        queryNamespaces.set(name, module);
+    }
+    if (module === "@xmldom/xmldom" && imported === "DOMParser")
+      xmlParsers.add(name);
     if (/^(?:node:)?assert(?:\/strict)?$/.test(module)) {
       if (!imported || ["default", "strict"].includes(imported))
         asserts.add(name);
@@ -90,6 +109,9 @@ export function transformAssertions(file: string, text: string): string {
     ...named.keys(),
     ...expects,
     ...expectNamespaces,
+    ...queryFunctions.keys(),
+    ...queryNamespaces.keys(),
+    ...xmlParsers,
   ]);
   const declarations = new Map<string, number>();
   function declared(name: ts.BindingName): void {
@@ -105,6 +127,11 @@ export function transformAssertions(file: string, text: string): string {
     else if (ts.isImportSpecifier(n) || ts.isNamespaceImport(n))
       declared(n.name);
     else if (ts.isImportClause(n) && n.name) declared(n.name);
+    else if (
+      (ts.isFunctionDeclaration(n) || ts.isClassDeclaration(n)) &&
+      n.name
+    )
+      declared(n.name);
     ts.forEachChild(n, scopes);
   }
   scopes(sf);
@@ -146,8 +173,74 @@ export function transformAssertions(file: string, text: string): string {
     replace?: ts.Expression;
   } {
     let found: ts.CallExpression | undefined;
+    const queries: { root: ts.Expression; subject: string }[] = [];
+    const responseRoots = new Set<string>();
     function walk(n: ts.Node): void {
       if (ts.isFunctionLike(n)) return;
+      if (ts.isCallExpression(n)) {
+        const fn = n.expression;
+        let kind = ts.isIdentifier(fn)
+          ? queryFunctions.get(fn.text)
+          : ts.isPropertyAccessExpression(fn) && ts.isIdentifier(fn.expression)
+            ? queryNamespaces.get(fn.expression.text)
+            : undefined;
+        if (
+          ts.isPropertyAccessExpression(fn) &&
+          !(
+            {
+              plus: ["JSONPath"],
+              jsonpath: ["query", "value"],
+              xpath: ["select", "select1"],
+            } as Record<string, string[]>
+          )[kind ?? ""]?.includes(fn.name.text)
+        )
+          kind = undefined;
+        if (
+          kind === "plus" &&
+          n.arguments[0] &&
+          ts.isObjectLiteralExpression(n.arguments[0])
+        ) {
+          const json = n.arguments[0].properties.find(
+              (p) =>
+                ts.isPropertyAssignment(p) && p.name.getText(sf) === "json",
+            ),
+            path = n.arguments[0].properties.find(
+              (p) =>
+                ts.isPropertyAssignment(p) && p.name.getText(sf) === "path",
+            );
+          if (
+            json &&
+            ts.isPropertyAssignment(json) &&
+            ts.isIdentifier(json.initializer) &&
+            path &&
+            ts.isPropertyAssignment(path) &&
+            ts.isStringLiteral(path.initializer)
+          )
+            queries.push({
+              root: json.initializer,
+              subject: path.initializer.text,
+            });
+        }
+        if (
+          kind === "jsonpath" &&
+          n.arguments[0] &&
+          ts.isIdentifier(n.arguments[0]) &&
+          n.arguments[1] &&
+          ts.isStringLiteral(n.arguments[1])
+        )
+          queries.push({ root: n.arguments[0], subject: n.arguments[1].text });
+        if (
+          kind === "xpath" &&
+          n.arguments[0] &&
+          ts.isStringLiteral(n.arguments[0]) &&
+          n.arguments[1] &&
+          ts.isIdentifier(n.arguments[1])
+        )
+          queries.push({
+            root: n.arguments[1],
+            subject: "XPath:" + n.arguments[0].text,
+          });
+      }
       if (
         ts.isCallExpression(n) &&
         ts.isPropertyAccessExpression(n.expression) &&
@@ -155,11 +248,22 @@ export function transformAssertions(file: string, text: string): string {
           n.expression.name.text,
         ) &&
         n.arguments.length === 0
-      )
+      ) {
         found ??= n;
+        if (ts.isPropertyAccessExpression(n.expression))
+          responseRoots.add(n.expression.expression.getText(sf));
+      }
       ts.forEachChild(n, walk);
     }
     walk(actual);
+    for (const q of queries) responseRoots.add(q.root.getText(sf));
+    if (responseRoots.size > 1)
+      return {
+        root: ts.factory.createIdentifier("undefined"),
+        subject: "Multiple response operands (step/test assertion)",
+      };
+    if (queries.length === 1)
+      return { ...queries[0], replace: queries[0].root };
     if (found && ts.isPropertyAccessExpression(found.expression)) {
       const method = found.expression.name.text,
         root = found.expression.expression;
@@ -211,10 +315,36 @@ export function transformAssertions(file: string, text: string): string {
   }
   function visit(n: ts.Node): void {
     if (ts.isCallExpression(n)) {
+      if (
+        ts.isPropertyAccessExpression(n.expression) &&
+        n.expression.name.text === "parseFromString" &&
+        ts.isNewExpression(n.expression.expression) &&
+        ts.isIdentifier(n.expression.expression.expression) &&
+        xmlParsers.has(n.expression.expression.expression.text) &&
+        n.arguments.length === 2 &&
+        ts.isAwaitExpression(n.arguments[0]) &&
+        !containsAwait(n.arguments[1])
+      ) {
+        const call = n.arguments[0].expression;
+        if (
+          ts.isCallExpression(call) &&
+          ts.isPropertyAccessExpression(call.expression) &&
+          call.expression.name.text === "text" &&
+          call.arguments.length === 0
+        ) {
+          edits.push({
+            start: n.getStart(sf),
+            end: n.end,
+            value: `await ${alias}.readXml(${n.expression.expression.getText(sf)},${call.expression.expression.getText(sf)},()=>(${n.arguments[1].getText(sf)}))`,
+          });
+          return;
+        }
+      }
       let actual: ts.Expression | undefined,
         expected: ts.Expression | undefined,
         method = "",
         invoke = "";
+      let soft = false;
       if (
         ts.isPropertyAccessExpression(n.expression) &&
         ts.isIdentifier(n.expression.expression) &&
@@ -252,14 +382,25 @@ export function transformAssertions(file: string, text: string): string {
           subject.name.text === "not"
         )
           subject = subject.expression;
+        let callee = ts.isCallExpression(subject)
+          ? subject.expression
+          : undefined;
+        if (
+          callee &&
+          ts.isPropertyAccessExpression(callee) &&
+          callee.name.text === "soft"
+        ) {
+          soft = true;
+          callee = callee.expression;
+        }
         if (
           ts.isCallExpression(subject) &&
-          ((ts.isIdentifier(subject.expression) &&
-            expects.has(subject.expression.text)) ||
-            (ts.isPropertyAccessExpression(subject.expression) &&
-              subject.expression.name.text === "expect" &&
-              ts.isIdentifier(subject.expression.expression) &&
-              expectNamespaces.has(subject.expression.expression.text))) &&
+          callee &&
+          ((ts.isIdentifier(callee) && expects.has(callee.text)) ||
+            (ts.isPropertyAccessExpression(callee) &&
+              callee.name.text === "expect" &&
+              ts.isIdentifier(callee.expression) &&
+              expectNamespaces.has(callee.expression.text))) &&
           subject.arguments.length === 1
         ) {
           actual = subject.arguments[0];
@@ -314,6 +455,8 @@ export function transformAssertions(file: string, text: string): string {
             JSON.stringify(method) +
             ", " +
             async +
+            ", " +
+            soft +
             ")",
         });
         return;

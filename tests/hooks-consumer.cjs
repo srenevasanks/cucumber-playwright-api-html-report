@@ -1,0 +1,736 @@
+/* Independent, baseline-first tarball consumers. No imports of repository runtime source. */
+const fs = require("node:fs");
+const path = require("node:path");
+const os = require("node:os");
+const http = require("node:http");
+const assert = require("node:assert/strict");
+const { spawn } = require("node:child_process");
+const pkg = "cucumber-playwright-api-html-report";
+const kind = process.env.VERIFY_FRAMEWORK || "playwright";
+const pw = process.env.VERIFY_PW || "1.65.1";
+const cuc = process.env.VERIFY_CUCUMBER || "13.3.0";
+const bdd = process.env.VERIFY_BDD || "9.2.1";
+const esm = process.env.VERIFY_MODULE === "esm";
+const ts = process.env.VERIFY_LANGUAGE === "ts";
+const custom = process.env.VERIFY_CUSTOM === "1";
+const projects = kind === "playwright" && process.env.VERIFY_PROJECTS === "1";
+const tar = path.resolve(process.argv[2] || "");
+assert(fs.statSync(tar).isFile(), "Pass the built npm tarball");
+const root = fs.mkdtempSync(path.join(os.tmpdir(), "api-report-consumer-"));
+const write = (f, s) => {
+  fs.mkdirSync(path.dirname(path.join(root, f)), { recursive: true });
+  fs.writeFileSync(path.join(root, f), s);
+};
+const extension = ts ? (esm ? "mts" : "ts") : esm ? "mjs" : "cjs";
+const imp = (names, from) =>
+  esm && from === "playwright-bdd"
+    ? `import BddSdk from '${from}';const ${names.replace(/ as /g, ": ")}=BddSdk;\n`
+    : esm || ts
+      ? `import ${names} from '${from}';\n`
+      : `const ${names.replace(/ as /g, ": ")}=require('${from}');\n`;
+const exported = (s) => (esm ? "export default " + s : "module.exports=" + s);
+async function run(command, args, expected = 0, env = {}) {
+  const logname = `${String(run.n++).padStart(2, "0")}-${path.basename(command)}.log`;
+  const windowsNpm = process.platform === "win32" && command === "npm";
+  const child = spawn(
+    windowsNpm ? process.execPath : command,
+    windowsNpm
+      ? [
+          process.env.npm_execpath ||
+            path.join(
+              path.dirname(process.execPath),
+              "node_modules/npm/bin/npm-cli.js",
+            ),
+          ...args,
+        ]
+      : args,
+    {
+      cwd: root,
+      env: { ...process.env, ...env },
+      stdio: ["ignore", "pipe", "pipe"],
+    },
+  );
+  let output = "";
+  child.stdout.on("data", (d) => (output += d));
+  child.stderr.on("data", (d) => (output += d));
+  const code = await new Promise((resolve, reject) => {
+    child.on("error", reject);
+    child.on("close", resolve);
+  });
+  write("logs/" + logname, output);
+  assert(
+    (Array.isArray(expected) ? expected : [expected]).includes(code),
+    `${command} ${args.join(" ")}\n${output}\nConsumer: ${root}`,
+  );
+  return output;
+}
+run.n = 0;
+const node = (file, args = [], expected = 0, env = {}) =>
+  run(process.execPath, [file, ...args], expected, env);
+const bin = (module, file) => path.join(root, "node_modules", module, file);
+const cli = (args, expected = 0) =>
+  node(bin(pkg, "dist/cli.js"), args, expected);
+function reportPath() {
+  const files = fs
+    .readdirSync(path.join(root, "reports"))
+    .filter((f) => f.endsWith(".html"));
+  assert.equal(files.length, 1, "one current execution HTML");
+  return path.join(root, "reports", files[0]);
+}
+function model() {
+  const html = fs.readFileSync(reportPath(), "utf8");
+  return {
+    html,
+    data: JSON.parse(
+      html
+        .split('<script id="report-data" type="application/json">')[1]
+        .split("</script>")[0],
+    ),
+  };
+}
+function snapshot(files) {
+  return Object.fromEntries(
+    files.map((f) => [f, fs.readFileSync(path.join(root, f), "utf8")]),
+  );
+}
+async function main() {
+  console.log("Hook consumer:", root, { kind, pw, cuc, bdd, ts, esm });
+  const received = [];
+  const server = http.createServer((req, res) => {
+    received.push([req.method, req.url]);
+    if (req.url === "/xml") {
+      res.setHeader("content-type", "application/xml");
+      res.end("<root><value>7</value><token>hook-xml-secret</token></root>");
+      return;
+    }
+    res.setHeader("content-type", "application/json");
+    res.setHeader("set-cookie", "session=hook-server-secret");
+    res.end(JSON.stringify({ value: 7, token: "hook-server-secret" }));
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const base = "http://127.0.0.1:" + server.address().port;
+  try {
+    write(
+      "package.json",
+      JSON.stringify({
+        name: "independent-hooks",
+        version: "1.0.0",
+        private: true,
+        dependencies: {
+          "jsonpath-plus": "11.3.0",
+          xpath: "0.1.0",
+          "@xmldom/xmldom": "0.9.12",
+        },
+        type: esm ? "module" : "commonjs",
+        ...(ts && kind === "cucumber"
+          ? { scripts: { build: "tsc -p tsconfig.json" } }
+          : {}),
+        devDependencies:
+          kind === "cucumber"
+            ? { "@cucumber/cucumber": cuc, playwright: pw }
+            : {
+                "@playwright/test": pw,
+                ...(kind === "playwright-bdd" ? { "playwright-bdd": bdd } : {}),
+              },
+      }),
+    );
+    const ext = extension;
+    const client =
+      imp(
+        "{ request }",
+        kind === "cucumber" ? "playwright" : "@playwright/test",
+      ) +
+      (kind !== "cucumber" ? imp("{ expect }", "@playwright/test") : "") +
+      imp("{ strictEqual }", "node:assert") +
+      imp("{ JSONPath }", "jsonpath-plus") +
+      imp("{ select }", "xpath") +
+      imp("{ DOMParser }", "@xmldom/xmldom") +
+      `
+async function exchange(label${ts ? ":string" : ""}){const c=await request.newContext({extraHTTPHeaders:{authorization:'Bearer hook-client-secret'}});try{const results=await Promise.all([c.get(${JSON.stringify(base)}+'/'+label+'/a'),c.post(${JSON.stringify(base)}+'/'+label+'/b',{data:{password:'hook-body-secret'}})]);for(const r of results){strictEqual(r.status(),200);const data=await r.json();strictEqual(data.value,7)}return results[0]}finally{await c.dispose()}}
+async function laterFailure(){const c=await request.newContext();try{const r=await c.get(${JSON.stringify(base)}+'/later-failure');const body=await r.json();strictEqual(body.value,999)}finally{await c.dispose()}}
+async function paths(){const c=await request.newContext();try{const r=await c.get(${JSON.stringify(base)}+'/path-json');const data=await r.json();strictEqual((JSONPath({path:'$.value',json:data})${ts ? " as unknown[]" : ""})[0],7);${kind !== "cucumber" ? "if(process.env.HOOK_MODE==='soft'){expect.soft(data.value).toBe(999);expect.soft(data.value).toBe(998);expect.soft(data.value).toBe(7)}" : ""}const x=await c.get(${JSON.stringify(base)}+'/xml');const doc${ts ? ":any" : ""}=new DOMParser().parseFromString(await x.text(),'text/xml');strictEqual(select('string(/root/value)',doc),'7');strictEqual(select('string(/root/token)',doc),'hook-xml-secret')}finally{await c.dispose()}}
+${esm || ts ? "export {exchange,paths,laterFailure};" : "exports.exchange=exchange;exports.paths=paths;exports.laterFailure=laterFailure;"}
+`;
+    write("clients/api." + ext, client);
+    if (kind !== "cucumber") {
+      write(
+        "sentinel.cjs",
+        String.raw`const fs=require('fs');module.exports=class{rows=[];onTestEnd(t,r){this.rows.push([t.title,r.status,r.retry]);const steps=[];function walk(list){for(const s of list){if(s.error)steps.push({title:s.title,category:s.category,message:s.error.message,location:s.location});walk(s.steps)}}walk(r.steps);fs.appendFileSync("native-events.ndjson",JSON.stringify({mode:process.env.HOOK_MODE,worker:r.workerIndex,errors:r.errors.map(e=>({message:e.message,location:e.location})),steps})+"\n")}onEnd(){fs.writeFileSync('native-results.json',JSON.stringify(this.rows.sort()))}}`,
+      );
+      for (const [file, phase] of [
+        ["setup", "global-setup"],
+        ["teardown", "global-teardown"],
+      ])
+        write(
+          "support/" + file + "." + ext,
+          imp("{ exchange,paths,laterFailure }", "../clients/api." + ext) +
+            (esm || ts ? "export default " : "module.exports=") +
+            `async function(){await exchange('${phase}');${file === "setup" ? `if(process.env.HOOK_MODE==='globalfail')throw Error('global setup expected failure');return async()=>{await exchange('returned-teardown')}` : `if(process.env.HOOK_MODE==='teardownfail')throw Error('global teardown expected failure')`}}`,
+        );
+      const testImport =
+        kind === "playwright-bdd" ? "playwright-bdd" : "@playwright/test";
+      write(
+        "support/fixtures." + ext,
+        imp("{ test as base }", testImport) +
+          imp("{ exchange,paths,laterFailure }", "../clients/api." + ext) +
+          imp("{ strictEqual }", "node:assert") +
+          `${esm || ts ? "export const test=" : "const test=exports.test="}base.extend${ts ? "<{local:string},{workerClient:string}>" : ""}({workerClient:[async({},use)=>{await exchange('worker-setup');if(process.env.HOOK_MODE==='workerfail')strictEqual(7,999);if(process.env.HOOK_MODE==='workertimeout')await new Promise(()=>{});await use('worker');await exchange('worker-teardown')},{scope:'worker',auto:true,timeout:process.env.HOOK_MODE==='workertimeout'?500:30000}],local:async({},use)=>{await exchange('fixture-setup');await use('local');await exchange('fixture-teardown')}});`,
+      );
+      let config = `{testDir:'spec',workers:2,fullyParallel:true,retries:2,globalSetup:'./support/setup.${ext}',globalTeardown:'./support/teardown.${ext}',reporter:[['./sentinel.cjs']]}`;
+      if (kind === "playwright") {
+        write(
+          "spec/hooks.spec." + ext,
+          imp("{ test }", "../support/fixtures." + ext) +
+            imp("{ exchange,paths,laterFailure }", "../clients/api." + ext) +
+            imp("{ strictEqual }", "node:assert") +
+            `
+test.beforeAll(async()=>{await exchange('before-all');if(process.env.HOOK_MODE==='suitefail')strictEqual(7,999);if(process.env.HOOK_MODE==='suiteskip')test.skip();if(process.env.HOOK_MODE==='suitetimeout'){test.setTimeout(500);await new Promise(()=>{})}});
+test.afterAll(async()=>{await exchange('after-all')});
+test.beforeEach(async({},info)=>{await exchange('before-each');if(process.env.HOOK_MODE==='retry')strictEqual(info.retry,2);if(process.env.HOOK_MODE==='failed')strictEqual(7,999);if(process.env.HOOK_MODE==='skipped')test.skip();if(process.env.HOOK_MODE==='timeout'){test.setTimeout(150);await new Promise(()=>{})}});
+test.afterEach(async()=>{await exchange('after-each')});
+for(const name of ['first scenario','second scenario'])test(name,async({local})=>{strictEqual(local,'local');await test.step('first successful step',async()=>{await exchange('step-first');await paths()});await test.step('later assertion-only step',async()=>{strictEqual(7,7);if(process.env.HOOK_MODE==='latefail'){await laterFailure()}})});
+`,
+        );
+      } else {
+        config = config.replace(
+          "'spec'",
+          `defineBddConfig({features:'features/*.feature',steps:['support/steps.${ext}'],importTestFrom:'support/fixtures.${ext}'})`,
+        );
+        write(
+          "features/first.feature",
+          "Feature: First hooks\n Scenario Outline: first <label>\n  Given a real API exchange\n  Then an assertion-only step\n Examples:\n  | label |\n  | one |\n  | two |\n",
+        );
+        write(
+          "features/second.feature",
+          "Feature: Second hooks\n Scenario: another scenario\n  Given a real API exchange\n  Then an assertion-only step\n",
+        );
+        write(
+          "support/steps." + ext,
+          imp("{ createBdd }", "playwright-bdd") +
+            imp("{ test }", "./fixtures." + ext) +
+            imp("{ exchange,paths,laterFailure }", "../clients/api." + ext) +
+            imp("{ strictEqual }", "node:assert") +
+            `
+const {Given,Then,Before,After,BeforeAll,AfterAll}=createBdd(test);
+BeforeAll(async({})=>{await exchange('bdd-before-all');if(process.env.HOOK_MODE==='suitefail')strictEqual(7,999)});AfterAll(async({})=>{await exchange('bdd-after-all')});
+Before(async({$testInfo})=>{await exchange('bdd-before');if(process.env.HOOK_MODE==='retry')strictEqual($testInfo.retry,2);if(process.env.HOOK_MODE==='failed')strictEqual(7,999);if(process.env.HOOK_MODE==='skipped')test.skip();if(process.env.HOOK_MODE==='timeout'){$testInfo.setTimeout(150);await new Promise(()=>{})}});
+After(async({})=>{await exchange('bdd-after')});Given('a real API exchange',async({local})=>{strictEqual(local,'local');await exchange('bdd-step');await paths()});Then('an assertion-only step',async({})=>{strictEqual(7,7);if(process.env.HOOK_MODE==='latefail'){await laterFailure()}});
+`,
+        );
+      }
+      write(
+        "playwright.config." + (esm ? "mjs" : "cjs"),
+        (kind === "playwright-bdd"
+          ? imp("{ defineBddConfig }", "playwright-bdd")
+          : "") + exported(config),
+      );
+    } else {
+      write(
+        "features/first.feature",
+        "Feature: First hooks\n Scenario Outline: first <label>\n  Given a real API exchange\n  Then an assertion-only step\n Examples:\n  | label |\n  | one |\n  | two |\n",
+      );
+      write(
+        "features/second.feature",
+        "Feature: Second hooks\n Scenario: another scenario\n  Given a real API exchange\n  Then an assertion-only step\n",
+      );
+      write(
+        "support/steps." + ext,
+        imp(
+          `{ BeforeAll,AfterAll,Before,After,Given,Then,setWorldConstructor,setDefinitionFunctionWrapper${cuc.startsWith("13.") ? ",HookTarget" : ""} }`,
+          "@cucumber/cucumber",
+        ) +
+          imp("{ strictEqual }", "node:assert") +
+          imp("{ exchange,paths,laterFailure }", "../clients/api." + ext) +
+          `
+setWorldConstructor(function(options${ts ? ":any" : ""}){return Object.freeze({attach:options.attach,log:options.log,link:options.link,parameters:options.parameters})});
+setDefinitionFunctionWrapper(function(fn${ts ? ":Function" : ""}){const wrapped=function(${ts ? "this:unknown," : ""}...args${ts ? ":any[]" : ""}){return Reflect.apply(fn,this,args)};Object.defineProperty(wrapped,'length',{value:fn.length});return wrapped});
+${cuc.startsWith("13.") ? `BeforeAll({name:'Coordinator setup',on:HookTarget.COORDINATOR},async function(){await exchange('coordinator-setup')});\nAfterAll({name:'Coordinator teardown',on:HookTarget.COORDINATOR},async function(){await exchange('coordinator-teardown')});` : ""}
+BeforeAll(async function(){await exchange('cucumber-before-all');if(process.env.HOOK_MODE==='globalfail')throw Error('global setup expected failure')});
+AfterAll(async function(){await exchange('cucumber-after-all');if(process.env.HOOK_MODE==='teardownfail')throw Error('global teardown expected failure')});
+const tries=new Map${ts ? "<string,number>" : ""}();
+Before({timeout:process.env.HOOK_MODE==='timeout'?500:5000},async function({pickle}){await exchange('cucumber-before');if(process.env.HOOK_MODE==='retry'){const n=tries.get(pickle.id)??0;tries.set(pickle.id,n+1);strictEqual(n,2)}if(process.env.HOOK_MODE==='failed')strictEqual(7,999);if(process.env.HOOK_MODE==='skipped')return 'skipped';if(process.env.HOOK_MODE==='timeout')await new Promise(()=>{})});
+After(async function(){await exchange('cucumber-after')});Given('a real API exchange',async function(){await exchange('cucumber-step');await paths()});Then('an assertion-only step',async function(){strictEqual(7,7);if(process.env.HOOK_MODE==='latefail'){await laterFailure()}});
+`,
+      );
+      const configuration = {
+        default: {
+          paths: ["features/*.feature"],
+          [esm ? "import" : "require"]: [
+            `${ts ? "built/" : ""}support/*.${ts ? (esm ? "mjs" : "js") : ext}`,
+          ],
+          format: ["summary", "json:native-results.json"],
+          parallel: 2,
+          retry: 2,
+        },
+      };
+      const configFormat = process.env.VERIFY_CONFIG;
+      write(
+        "cucumber." + (configFormat || (esm ? "mjs" : "cjs")),
+        configFormat === "json"
+          ? JSON.stringify(configuration, null, 2)
+          : configFormat === "yaml"
+            ? Object.entries(configuration)
+                .map(([key, value]) => key + ": " + JSON.stringify(value))
+                .join("\n")
+            : exported(JSON.stringify(configuration)),
+      );
+    }
+    await run("npm", ["install", "--no-audit", "--no-fund"]);
+    if (ts) {
+      await run("npm", [
+        "install",
+        "--save-dev",
+        "typescript@6.0.3",
+        "@types/node@24.10.1",
+      ]);
+      write(
+        "tsconfig.json",
+        JSON.stringify({
+          compilerOptions: {
+            target: "ES2022",
+            module: "NodeNext",
+            moduleResolution: "NodeNext",
+            skipLibCheck: true,
+            strict: true,
+            types: ["node"],
+            noEmit: kind !== "cucumber",
+            ...(kind === "cucumber"
+              ? {
+                  rootDir: ".",
+                  outDir: "built",
+                  rewriteRelativeImportExtensions: true,
+                }
+              : {}),
+            allowImportingTsExtensions: true,
+          },
+          include: ["support/*", "clients/*", "spec/*"],
+        }),
+      );
+    }
+    let reporterInstalled = false;
+    const execute = async (mode) => {
+      if (ts) await node(bin("typescript", "bin/tsc"), ["-p", "tsconfig.json"]);
+      if (fs.existsSync(path.join(root, "native-results.json")))
+        fs.unlinkSync(path.join(root, "native-results.json"));
+      const env = { HOOK_MODE: mode };
+      if (kind === "playwright-bdd")
+        await node(
+          bin("playwright-bdd", "dist/cli/index.js"),
+          ["test"],
+          0,
+          env,
+        );
+      const output =
+        kind === "cucumber"
+          ? await node(
+              bin("@cucumber/cucumber", "bin/cucumber.js"),
+              [],
+              ["normal", "retry", "skipped", "suiteskip"].includes(mode)
+                ? 0
+                : 1,
+              env,
+            )
+          : await node(
+              bin("@playwright/test", "cli.js"),
+              ["test"],
+              ["normal", "retry", "skipped", "suiteskip"].includes(mode)
+                ? 0
+                : 1,
+              env,
+            );
+      const rows = fs.existsSync(path.join(root, "native-results.json"))
+        ? JSON.parse(
+            fs.readFileSync(path.join(root, "native-results.json"), "utf8"),
+          )
+        : [];
+      return {
+        rows:
+          kind === "cucumber"
+            ? rows
+                .flatMap((f) =>
+                  f.elements.map((s) => {
+                    const steps = [...s.steps];
+                    if (reporterInstalled) {
+                      const first = steps.findIndex(
+                        (st) => st.hidden && st.keyword === "Before",
+                      );
+                      const last = steps.findLastIndex(
+                        (st) => st.hidden && st.keyword === "After",
+                      );
+                      assert(
+                        first >= 0 && last > first,
+                        "automatic lifecycle hooks have expected positions",
+                      );
+                      assert.equal(
+                        steps[first].result.status,
+                        "passed",
+                        "automatic initialization",
+                      );
+                      assert.equal(
+                        steps[last].result.status,
+                        "passed",
+                        "automatic finalization",
+                      );
+                      steps.splice(last, 1);
+                      steps.splice(first, 1);
+                    }
+                    return [
+                      s.name,
+                      steps.map((st) => [
+                        st.keyword,
+                        st.name ?? "",
+                        st.result.status,
+                      ]),
+                    ];
+                  }),
+                )
+                .sort()
+            : rows,
+        output,
+      };
+    };
+    const modes = process.env.HOOK_MODES?.split(",") ?? [
+      "normal",
+      "failed",
+      "latefail",
+      "retry",
+      "skipped",
+      "timeout",
+      "globalfail",
+      "teardownfail",
+      ...(kind !== "cucumber"
+        ? [
+            "soft",
+            "workerfail",
+            "workertimeout",
+            "suitefail",
+            ...(kind === "playwright" ? ["suiteskip", "suitetimeout"] : []),
+          ]
+        : []),
+    ];
+    const baseline = {};
+    if (!modes.includes("normal")) await execute("normal");
+    for (const mode of modes) baseline[mode] = (await execute(mode)).rows;
+    const original = snapshot(
+      fs
+        .readdirSync(root, { recursive: true })
+        .filter(
+          (f) =>
+            !f.startsWith("node_modules") &&
+            !f.startsWith("built") &&
+            /\.(?:cjs|mjs|ts|mts|feature)$/.test(f) &&
+            !f.includes(".features-gen"),
+        ),
+    );
+    await run("npm", ["install", "--no-audit", "--no-fund", tar]);
+    const dry = await cli(["setup", "--framework", kind, "--dry-run"]);
+    assert(dry.includes("Proposed automatic integration"));
+    assert(!fs.existsSync(path.join(root, ".cucumber-api-report/active.json")));
+    await cli(["setup", "--framework", kind, "--yes"]);
+    reporterInstalled = true;
+    const applied = fs.readFileSync(
+      path.join(root, ".cucumber-api-report/active.json"),
+      "utf8",
+    );
+    await cli(["setup", "--framework", kind, "--yes"]);
+    assert.equal(
+      fs.readFileSync(
+        path.join(root, ".cucumber-api-report/active.json"),
+        "utf8",
+      ),
+      applied,
+    );
+    const results = [];
+    for (const mode of modes) {
+      const receivedStart = received.length;
+      const runResult = await execute(mode);
+      assert.deepEqual(
+        runResult.rows,
+        baseline[mode],
+        mode + " native outcomes",
+      );
+      const { data, html } = model();
+      const global = data.runHooks.flatMap((h) => h.calls),
+        scoped = data.scenarios.flatMap((s) =>
+          s.attempts.flatMap((a) => a.calls),
+        );
+      assert(global.length > 0, mode + " genuine run/worker evidence");
+      assert.equal(data.summary.calls, global.length + scoped.length);
+      const traffic = [...global, ...scoped];
+      assert.deepEqual(
+        traffic.map((c) => [c.method, new URL(c.url).pathname]).sort(),
+        received.slice(receivedStart).sort(),
+        mode + " all actual server traffic appears exactly once",
+      );
+      for (const c of traffic) {
+        assert.equal(c.response.status, 200);
+        if (!c.url.endsWith("/xml"))
+          assert.equal(c.response.body.value.value, 7, "genuine response body");
+      }
+      assert(
+        !scoped.some((c) =>
+          /\/(?:global-|worker-|returned-teardown|before-all|after-all|bdd-before-all|bdd-after-all|cucumber-before-all|cucumber-after-all)/.test(
+            new URL(c.url).pathname,
+          ),
+        ),
+        "global requests never assigned to a scenario",
+      );
+      for (const h of data.runHooks)
+        for (const a of h.assertions)
+          if (a.callId)
+            assert(
+              h.calls.some((c) => c.id === a.callId),
+              "hook assertion owns real response",
+            );
+      if (mode === "normal") {
+        assert(scoped.length > 0);
+        assert(
+          data.runHooks.some(
+            (h) => h.assertions.length >= 4 && h.calls.length >= 2,
+          ),
+        );
+        assert(data.scenarios.length >= 2);
+        const evidence = data.scenarios.flatMap((s) =>
+          s.attempts.flatMap((a) => a.assertions),
+        );
+        const callFor = (a) => traffic.find((c) => c.id === a.callId);
+        assert(
+          evidence.some(
+            (a) =>
+              a.subject === "$.value" &&
+              a.passed &&
+              a.expected === 7 &&
+              a.actual === 7 &&
+              callFor(a)?.url.endsWith("/path-json"),
+          ),
+          "genuine JSONPath assertion linked to its JSON response",
+        );
+        assert(
+          evidence.some(
+            (a) =>
+              a.subject === "XPath:string(/root/value)" &&
+              a.passed &&
+              a.expected === "7" &&
+              a.actual === "7" &&
+              callFor(a)?.url.endsWith("/xml"),
+          ),
+          "genuine XPath assertion linked to its XML response",
+        );
+        assert(
+          evidence.some(
+            (a) =>
+              a.subject === "XPath:string(/root/token)" &&
+              a.expected === "[REDACTED]" &&
+              a.actual === "[REDACTED]",
+          ),
+          "XPath credentials redacted in assertion operands",
+        );
+        if (kind !== "cucumber")
+          assert(
+            global.some((c) => c.url.includes("/global-teardown/")),
+            "actual global teardown captured",
+          );
+      }
+      if (mode === "failed")
+        assert(
+          data.scenarios.some((s) =>
+            s.attempts.some((a) =>
+              a.assertions.some(
+                (x) => !x.passed && x.expected === 999 && x.actual === 7,
+              ),
+            ),
+          ),
+        );
+      if (mode === "retry")
+        assert(
+          data.scenarios.every(
+            (s) => s.status === "PASSED" && s.attempts.length === 3,
+          ),
+          "two failed attempts followed by genuine successful third attempt",
+        );
+      if (mode === "workertimeout" || mode === "workerfail") {
+        const hooks = data.runHooks.filter((h) => h.phase === "WORKER_FIXTURE");
+        assert(hooks.length > 0);
+        assert(
+          hooks.every((h) => h.status === "FAILED" && h.calls.length === 2),
+          "public worker fixture failure preserves genuine evidence",
+        );
+      }
+      if (mode === "soft")
+        for (const s of data.scenarios)
+          for (const a of s.attempts) {
+            const soft = a.assertions.filter((x) =>
+              [999, 998].includes(x.expected),
+            );
+            assert.equal(soft.length, 2, "both real soft failures captured");
+            assert(
+              soft.every((x) => !x.passed && x.actual === 7),
+              "soft outcomes come from public error counter",
+            );
+          }
+      if (mode === "latefail")
+        for (const s of data.scenarios)
+          for (const a of s.attempts) {
+            assert(
+              a.steps.some(
+                (st) =>
+                  st.kind === "step" &&
+                  st.status === "PASSED" &&
+                  st.calls.length >= 4,
+              ),
+              "earlier successful step preserved",
+            );
+            assert(
+              a.assertions.some(
+                (x) =>
+                  !x.passed &&
+                  x.expected === 999 &&
+                  x.actual === 7 &&
+                  a.calls.some((c) => c.id === x.callId),
+              ),
+              "later failure belongs to its actual response",
+            );
+          }
+      if (process.env.HOOK_ACCEPTANCE) {
+        fs.mkdirSync(process.env.HOOK_ACCEPTANCE, { recursive: true });
+        fs.writeFileSync(
+          path.join(process.env.HOOK_ACCEPTANCE, "report.html"),
+          html,
+        );
+      }
+      for (const secret of [
+        "hook-client-secret",
+        "hook-server-secret",
+        "hook-body-secret",
+        "hook-xml-secret",
+      ])
+        assert(!html.includes(secret));
+      results.push({
+        mode,
+        status: data.run.status,
+        scenarios: data.scenarios.length,
+        scenarioCalls: scoped.length,
+        scenarioAssertions: data.scenarios.flatMap((s) =>
+          s.attempts.flatMap((a) => a.assertions),
+        ).length,
+        globalCalls: global.length,
+        globalAssertions: data.runHooks.flatMap((h) => h.assertions).length,
+        hooks: data.runHooks.map((h) => ({
+          name: h.text,
+          phase: h.phase,
+          status: h.status,
+          calls: h.calls.length,
+          assertions: h.assertions.length,
+        })),
+      });
+    }
+    if (kind !== "cucumber" && process.env.HOOK_SHARDS === "1") {
+      for (const n of [1, 2]) {
+        await node(
+          bin("@playwright/test", "cli.js"),
+          ["test", "--shard=" + n + "/2", "--reporter=blob"],
+          0,
+          {
+            HOOK_MODE: "normal",
+            PLAYWRIGHT_BLOB_OUTPUT_DIR: path.join(root, "blob-" + n),
+          },
+        );
+        const dir = path.join(root, "blob-" + n),
+          files = fs.readdirSync(dir);
+        assert(
+          files.some((f) => f.startsWith("api-hooks-") && f.endsWith(".json")),
+          "native blob includes sanitized global hook companion",
+        );
+        for (const f of files.filter(
+          (f) => f.endsWith(".zip") || f.startsWith("api-hooks-"),
+        )) {
+          fs.mkdirSync(path.join(root, "merge-input"), { recursive: true });
+          fs.copyFileSync(
+            path.join(dir, f),
+            path.join(
+              root,
+              "merge-input",
+              n + "-" + f.replace(/^api-hooks-/, "api-hooks-"),
+            ),
+          );
+        }
+      }
+      // Preserve the hook companion prefix while making shard filenames distinct.
+      for (const f of fs
+        .readdirSync(path.join(root, "merge-input"))
+        .filter((f) => /^\d-api-hooks-/.test(f)))
+        fs.renameSync(
+          path.join(root, "merge-input", f),
+          path.join(root, "merge-input", f.slice(2)),
+        );
+      write(
+        "merge.config.cjs",
+        `module.exports={reporter:[['${pkg}/playwright-reporter',{outputDirectory:'reports'}]]}`,
+      );
+      await node(bin("@playwright/test", "cli.js"), [
+        "merge-reports",
+        "--config=merge.config.cjs",
+        "merge-input",
+      ]);
+      const merged = model().data;
+      assert(
+        merged.runHooks.some(
+          (h) => h.phase === "GLOBAL_SETUP" && h.calls.length === 2,
+        ),
+        "distributed coordinator setup evidence retained",
+      );
+      assert(
+        merged.runHooks.some(
+          (h) => h.phase === "WORKER_FIXTURE" && h.calls.length >= 4,
+        ),
+        "distributed worker evidence retained",
+      );
+      assert(
+        merged.runHooks.some(
+          (h) => h.phase === "GLOBAL_TEARDOWN" && h.calls.length === 2,
+        ),
+        "distributed coordinator teardown evidence retained",
+      );
+      assert.equal(
+        new Set(merged.runHooks.flatMap((h) => h.calls.map((c) => c.id))).size,
+        merged.runHooks.flatMap((h) => h.calls).length,
+        "global records are not duplicated by merge",
+      );
+    }
+    await cli(["rollback", "--yes"]);
+    reporterInstalled = false;
+    for (const [f, s] of Object.entries(original))
+      assert.equal(
+        fs.readFileSync(path.join(root, f), "utf8"),
+        s,
+        "rollback " + f,
+      );
+    await execute("normal");
+    const summary = {
+      status: "PASSED",
+      platform: process.platform,
+      node: process.version,
+      framework: kind,
+      pw,
+      cuc,
+      bdd,
+      language: ts ? "TypeScript" : "JavaScript",
+      module: esm ? "ESM" : "CommonJS",
+      consumer: root,
+      results,
+    };
+    write("hook-verification.json", JSON.stringify(summary, null, 2));
+    if (process.env.HOOK_RESULTS)
+      fs.copyFileSync(
+        path.join(root, "hook-verification.json"),
+        process.env.HOOK_RESULTS,
+      );
+    console.log(JSON.stringify(summary, null, 2));
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+}
+main().catch((error) => {
+  console.error(error);
+  process.exitCode = 1;
+});

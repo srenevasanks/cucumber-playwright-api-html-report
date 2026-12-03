@@ -22,6 +22,31 @@ const fs = require("node:fs"),
   const shadow =
     "import {expect} from '@playwright/test'; function unrelated(expect){expect(7).toBe(7)}";
   assert.equal(transformAssertions("shadow.ts", shadow), shadow);
+  const mixed = transformAssertions(
+    "mixed.ts",
+    "import {strictEqual} from 'node:assert';strictEqual(first.status()+second.status(),400)",
+  );
+  assert(mixed.includes("Multiple response operands"));
+  assert(
+    !mixed.includes(".assertion(first,"),
+    "multi-response expressions cannot be attributed to one response",
+  );
+  const { cleanText } = await import("../dist/safety.js");
+  for (const unsafe of [
+    "<root><token>xml-private-value</token></root>",
+    '<root password="quoted private value"/>',
+    "<secret><value>nested-private</value></secret>",
+    "<token>truncated-private",
+  ]) {
+    const safe = cleanText(unsafe);
+    for (const value of [
+      "xml-private-value",
+      "quoted private value",
+      "nested-private",
+      "truncated-private",
+    ])
+      assert(!safe.includes(value), "XML credential content must not leak");
+  }
   const { transformExecutionScopes } =
     await import("../dist/execution-scope-transform.js");
   const scoped = transformExecutionScopes(
@@ -63,6 +88,7 @@ const fs = require("node:fs"),
   );
   assert(namespace.includes("cucumber-playwright-api-html-report/assertions"));
   const scope = await import("../dist/execution-scope.js");
+  const { currentRecorder } = await import("../dist/runtime-scope.js");
   const first = {},
     second = {},
     one = {},
@@ -76,7 +102,12 @@ const fs = require("node:fs"),
   const late = scope.withTestInfoScope(first, async () => {
     assert.equal(scope.nativeScopedRecorder(), one);
     await gate;
-    return scope.nativeScopedRecorder();
+    assert.equal(
+      scope.nativeScopedRecorder(),
+      null,
+      "closed native scope blocks provider fallthrough",
+    );
+    return currentRecorder();
   });
   scope.leaveNativeTest(first);
   await scope.withTestInfoScope(second, async () => {

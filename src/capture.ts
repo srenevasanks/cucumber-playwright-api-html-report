@@ -68,6 +68,7 @@ export interface AssertionEvidence {
 export interface EvidenceSink {
   attach: (data: string, mediaType: string) => unknown;
   options?: CaptureOptions;
+  errorCount?: () => number;
 }
 /** One recorder per Cucumber World. Correlation is owned by Cucumber's attachment envelope IDs. */
 export class EvidenceRecorder {
@@ -128,6 +129,23 @@ export class EvidenceRecorder {
   }
   readonly warnings: string[] = [];
   constructor(private sink: EvidenceSink) {}
+  assertionErrorCount(): number | undefined {
+    try {
+      const n = this.sink.errorCount?.();
+      return Number.isInteger(n) ? n : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+  unavailable(reason: string): void {
+    this.warnings.push(reason);
+    void this.emit({
+      schema: "cucumber-playwright-evidence",
+      version: 1,
+      kind: "warning",
+      reason,
+    });
+  }
   private async emit(value: unknown): Promise<void> {
     try {
       let encoded = JSON.stringify(value);

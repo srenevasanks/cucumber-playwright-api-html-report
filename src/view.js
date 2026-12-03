@@ -483,6 +483,7 @@ function render() {
       d.append(
         el("strong", "Run hook: " + h.text + " · " + h.status),
         el("p", h.error ?? "Result incomplete"),
+        runHookDetails(h),
       );
       $("records").prepend(d);
     }
@@ -791,8 +792,7 @@ function stepDetails(s, a, st) {
           st.sourceFile +
           ":" +
           (st.sourceLine ?? "?") +
-          " · feature line " +
-          (st.line ?? "?"),
+          (st.line ? " · feature line " + st.line : ""),
         "definition",
       ),
     );
@@ -1190,6 +1190,19 @@ $("theme").onclick = () => {
     /* The control remains usable without persistence. */
   }
 };
+function runHookDetails(hook) {
+  return stepDetails(
+    { id: hook.id, name: hook.text, featureId: "run-scope", attempts: [] },
+    {
+      id: hook.id,
+      number: 0,
+      steps: [hook],
+      calls: hook.calls,
+      assertions: hook.assertions,
+    },
+    hook,
+  );
+}
 for (const hook of data.runHooks) {
   const box = el("div", undefined, "scope-note");
   box.append(
@@ -1200,6 +1213,9 @@ for (const hook of data.runHooks) {
     ),
   );
   if (hook.error) box.append(el("p", hook.error));
+  if (hook.calls.length || hook.assertions.length) {
+    box.append(runHookDetails(hook));
+  }
   $("runHooks").append(box);
 }
 if (!data.runHooks.length)

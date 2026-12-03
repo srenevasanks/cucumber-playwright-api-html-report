@@ -1,8 +1,9 @@
 name: Universal API adapters verification
 on:
-  workflow_dispatch:
+  workflow_dispatch: null
   pull_request:
-    branches: [main]
+    branches:
+      - main
 permissions:
   contents: read
 concurrency:
@@ -11,7 +12,7 @@ concurrency:
 jobs:
   quality:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     env:
       REPORTER_SINGLE_HTML: "1"
     steps:
@@ -23,89 +24,112 @@ jobs:
       - run: npm ci
       - run: npm exec -- playwright install --with-deps chromium chrome
       - run: npm run build && npm run build:examples && npm run typecheck && npm run lint
-      # Public README and approved UI are frozen. Baseline README has existing formatting debt.
-      - run: npx prettier --check src scripts/assets.cjs tests/universal-*.cjs docs/development .github/workflows/universal-api-verification.yml
+      - run: npm run format:check
+      - run: npx prettier --check docs/development .github/workflows/universal-api-verification.yml
       - run: npm test
       - run: node tests/auto-capture.cjs
       - run: node tests/universal-security.cjs
+      - run: node tests/hooks-security.cjs
       - run: node tests/resilience.cjs
       - run: node tests/volume.cjs
       - run: node tests/universal-performance.cjs
       - name: Retained packed-package assertion and hook regressions
         shell: bash
-        run: |
+        run: >
           mkdir -p "$RUNNER_TEMP/assertion-package"
+
           npm pack --pack-destination "$RUNNER_TEMP/assertion-package"
-          node tests/assertions-automatic.cjs "$RUNNER_TEMP/assertion-package/cucumber-playwright-api-html-report-1.0.1.tgz" "$RUNNER_TEMP/assertion-regression"
+
+          node tests/assertions-automatic.cjs
+          "$RUNNER_TEMP/assertion-package/cucumber-playwright-api-html-report-1.0.1.tgz"
+          "$RUNNER_TEMP/assertion-regression"
   consumers:
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
-        node: [22.21.1, 24.11.1]
+        os:
+          - ubuntu-latest
+          - windows-latest
+          - macos-latest
+        node:
+          - 22.21.1
+          - 24.11.1
         adapter:
-          - {
-              id: pw156-js-cjs,
-              framework: playwright,
-              pw: 1.56.1,
-              language: js,
-              module: cjs,
-              custom: "0",
-              cucumber: 12.2.0,
-              bdd: 8.4.1,
-            }
-          - {
-              id: pw165-ts-esm,
-              framework: playwright,
-              pw: 1.65.1,
-              language: ts,
-              module: esm,
-              custom: "0",
-              cucumber: 13.3.0,
-              bdd: 9.2.1,
-            }
-          - {
-              id: cucumber12-js-esm,
-              framework: cucumber,
-              pw: 1.56.1,
-              language: js,
-              module: esm,
-              custom: "0",
-              cucumber: 12.2.0,
-              bdd: 8.4.1,
-            }
-          - {
-              id: cucumber13-ts-cjs,
-              framework: cucumber,
-              pw: 1.65.1,
-              language: ts,
-              module: cjs,
-              custom: "0",
-              cucumber: 13.3.0,
-              bdd: 9.2.1,
-            }
-          - {
-              id: bdd8-ts-cjs-custom,
-              framework: playwright-bdd,
-              pw: 1.56.1,
-              language: ts,
-              module: cjs,
-              custom: "1",
-              cucumber: 12.2.0,
-              bdd: 8.4.1,
-            }
-          - {
-              id: bdd9-js-esm,
-              framework: playwright-bdd,
-              pw: 1.65.1,
-              language: js,
-              module: esm,
-              custom: "0",
-              cucumber: 13.3.0,
-              bdd: 9.2.1,
-            }
+          - id: pw156-js-cjs
+            framework: playwright
+            pw: 1.56.1
+            language: js
+            module: cjs
+            custom: "0"
+            cucumber: 12.2.0
+            bdd: 8.4.1
+          - id: pw165-ts-esm
+            framework: playwright
+            pw: 1.65.1
+            language: ts
+            module: esm
+            custom: "0"
+            cucumber: 13.3.0
+            bdd: 9.2.1
+          - id: cucumber12-js-esm
+            framework: cucumber
+            pw: 1.56.1
+            language: js
+            module: esm
+            custom: "0"
+            cucumber: 12.2.0
+            bdd: 8.4.1
+          - id: cucumber13-ts-cjs
+            framework: cucumber
+            pw: 1.65.1
+            language: ts
+            module: cjs
+            custom: "0"
+            cucumber: 13.3.0
+            bdd: 9.2.1
+          - id: bdd8-ts-cjs-custom
+            framework: playwright-bdd
+            pw: 1.56.1
+            language: ts
+            module: cjs
+            custom: "1"
+            cucumber: 12.2.0
+            bdd: 8.4.1
+          - id: bdd9-js-esm
+            framework: playwright-bdd
+            pw: 1.65.1
+            language: js
+            module: esm
+            custom: "0"
+            cucumber: 13.3.0
+            bdd: 9.2.1
+          - id: pw160-js-esm
+            framework: playwright
+            pw: 1.60.0
+            language: js
+            module: esm
+            custom: "0"
+            cucumber: 12.4.0
+            bdd: 9.0.0
+          - id: cucumber124-ts-esm-yaml
+            framework: cucumber
+            pw: 1.60.0
+            language: ts
+            module: esm
+            custom: "0"
+            cucumber: 12.4.0
+            bdd: 9.0.0
+            config: yaml
+          - id: bdd90-ts-esm
+            framework: playwright-bdd
+            pw: 1.60.0
+            language: ts
+            module: esm
+            custom: "0"
+            cucumber: 12.4.0
+            bdd: 9.0.0
     env:
       VERIFY_FRAMEWORK: ${{ matrix.adapter.framework }}
       VERIFY_PW: ${{ matrix.adapter.pw }}
@@ -117,6 +141,8 @@ jobs:
       VERIFY_SHARDS: "1"
       VERIFY_SEQUENTIAL: "1"
       VERIFY_PROJECTS: ${{ matrix.adapter.id == 'pw165-ts-esm' && '1' || '0' }}
+      VERIFY_CONFIG: ${{ matrix.adapter.config || (matrix.adapter.id == 'cucumber13-ts-cjs' && 'json' || '') }}
+      HOOK_SHARDS: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
@@ -136,19 +162,32 @@ jobs:
         env:
           VERIFY_RESULTS: ${{ runner.temp }}/verification.json
           VERIFY_ACCEPTANCE: ${{ runner.temp }}/acceptance
-        run: node tests/universal-consumer.cjs "$RUNNER_TEMP/package/cucumber-playwright-api-html-report-1.0.1.tgz"
+        run: node tests/universal-consumer.cjs
+          "$RUNNER_TEMP/package/cucumber-playwright-api-html-report-1.0.1.tgz"
+      - name: Public lifecycle hooks, frozen Worlds, real XML/JSONPath, retries and native failures
+        shell: bash
+        env:
+          HOOK_RESULTS: ${{ runner.temp }}/hook-verification.json
+          HOOK_ACCEPTANCE: ${{ runner.temp }}/hooks
+        run: node tests/hooks-consumer.cjs
+          "$RUNNER_TEMP/package/cucumber-playwright-api-html-report-1.0.1.tgz"
       - name: Offline browser investigation
         shell: bash
-        run: |
+        run: |-
           npm exec -- playwright install --with-deps chromium
           node tests/universal-browser.cjs "$RUNNER_TEMP/acceptance/report.html"
+
+          node tests/hooks-browser.cjs "$RUNNER_TEMP/hooks/report.html"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
           name: universal-${{ matrix.os }}-node${{ matrix.node }}-${{ matrix.adapter.id }}
-          path: |
+          path: |-
             ${{ runner.temp }}/verification.json
             ${{ runner.temp }}/acceptance/
             ${{ runner.temp }}/pack-dry-run.json
+
+            ${{ runner.temp }}/hook-verification.json
+            ${{ runner.temp }}/hooks/
           if-no-files-found: warn
           retention-days: 14

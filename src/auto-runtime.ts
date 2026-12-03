@@ -2,6 +2,7 @@ import type { APIRequest, APIRequestContext } from "playwright";
 import { currentRecorder, currentRecorderScope } from "./runtime-scope.js";
 import { createCapture, type EvidenceRecorder } from "./capture.js";
 import type { CaptureOptions } from "./safety.js";
+import { worldSink, worldState, setWorldState } from "./world-scope.js";
 const stateKey = Symbol.for(
   "cucumber-playwright-api-html-report.capture-state.v1",
 );
@@ -22,9 +23,11 @@ export function beginScenario(
   },
   options: CaptureOptions,
 ): void {
-  const supplied = (world as any)[
-    Symbol.for("cucumber-playwright-api-html-report.world-sink.v1")
-  ];
+  const supplied =
+    worldSink(world) ??
+    (world as any)[
+      Symbol.for("cucumber-playwright-api-html-report.world-sink.v1")
+    ];
   const attach = supplied?.attach ?? world.attach?.bind(world);
   if (typeof attach !== "function")
     throw Error(
@@ -42,10 +45,16 @@ export function beginScenario(
     },
     options,
   });
-  Object.defineProperty(world, stateKey, { value: state, configurable: true });
+  setWorldState(world, state);
+  if (Object.isExtensible(world))
+    Object.defineProperty(world, stateKey, {
+      value: state,
+      configurable: true,
+    });
 }
 export function endScenario(world: object): void {
-  const state = (world as any)[stateKey] as State | undefined;
+  const state =
+    worldState(world) ?? ((world as any)[stateKey] as State | undefined);
   if (state) state.active = false;
 }
 export function automaticRecorder(): EvidenceRecorder | undefined {

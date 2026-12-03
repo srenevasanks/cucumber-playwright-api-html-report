@@ -28,6 +28,7 @@ import {
   type CaptureOptions,
 } from "./safety.js";
 export interface ReportOptions extends CaptureOptions {
+  automaticCapture?: boolean;
   title?: string;
   outputDirectory?: string;
   effectiveTagExpression?: string | null;
@@ -59,6 +60,13 @@ export interface ExecutionStep {
   line?: number;
   sourceFile?: string;
   sourceLine?: number;
+  worker?: string;
+  scopeName?: string;
+  captureStage?: string;
+  captureOmitted?: number;
+  shard?: string;
+  started?: number;
+  project?: string;
   status: string;
   duration: number | null;
   error?: string;
@@ -972,6 +980,13 @@ export class MessageCollector {
           semantic: "",
           kind: "hook",
           phase: h?.type ?? "RUN_HOOK",
+          worker: st.workerId ?? "coordinator",
+          scopeName: text(h?.name ?? h?.type ?? "Run hook"),
+          sourceFile: h?.sourceReference?.uri
+            ? file(h.sourceReference.uri)
+            : undefined,
+          sourceLine: h?.sourceReference?.location?.line,
+          started: timestamp(st.timestamp) ?? undefined,
           status: r?.status ?? "UNKNOWN",
           duration: duration(r?.duration),
           error:

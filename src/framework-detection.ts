@@ -42,7 +42,9 @@ export function detectFramework(
         .some((n) => /^playwright\.config\.[cm]?[jt]s$/.test(n));
   const hasCucConfig = config
     ? /cucumber/.test(config)
-    : fs.readdirSync(root).some((n) => /^cucumber\.[cm]?[jt]s$/.test(n));
+    : fs
+        .readdirSync(root)
+        .some((n) => /^cucumber\.(?:[cm]?[jt]s|json|ya?ml)$/.test(n));
   if (!requested && hasPwConfig && hasCucConfig)
     throw Error(
       "Ambiguous runner configurations. Select --framework; no files changed.",
@@ -62,15 +64,18 @@ export function detectFramework(
   const version = framework === "cucumber" ? cuc : pw;
   if (!version)
     throw Error("Selected runner is not installed; no files changed.");
-  if (framework === "cucumber" && !/^(12\.2|13\.3)\./.test(version))
+  if (framework === "cucumber" && !/^(12\.2|12\.4|13\.3)\./.test(version))
     throw Error(
       "Cucumber version not in the validated candidate set: " + version,
     );
-  if (framework !== "cucumber" && !/^(1\.56|1\.65)\./.test(version))
+  if (framework !== "cucumber" && !/^(1\.56|1\.60|1\.65)\./.test(version))
     throw Error(
       "Playwright version not in the validated candidate set: " + version,
     );
-  if (framework === "playwright-bdd" && (!bdd || !/^(8\.4|9\.2)\./.test(bdd)))
+  if (
+    framework === "playwright-bdd" &&
+    (!bdd || !/^(8\.4|9\.0|9\.2)\./.test(bdd))
+  )
     throw Error("BDD version not in the validated candidate set: " + bdd);
   return { framework, version };
 }
