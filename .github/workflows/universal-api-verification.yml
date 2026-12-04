@@ -28,6 +28,9 @@ jobs:
       - run: npm run format:check
       - run: npx prettier --check docs/development .github/workflows/universal-api-verification.yml
       - run: npm test
+      - run: npm run test:output
+      - run: npm run test:mixed
+      - run: npm run test:browser
       - run: node tests/auto-capture.cjs
       - run: node tests/universal-security.cjs
       - run: node tests/hooks-security.cjs

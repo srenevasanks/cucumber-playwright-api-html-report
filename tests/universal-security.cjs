@@ -332,6 +332,69 @@ const fs = require("node:fs"),
   assert(model.scenarios[0].attempts[0].steps.some((s) => s.error));
   assert(model.warnings.includes("Malformed API evidence omitted"));
   assert(model.warnings.some((w) => w.includes("Capture limits")));
+  const { writeExecutionReport, executionIdentity } =
+    await import("../dist/output.js");
+  const shared = fs.mkdtempSync(
+    path.join(os.tmpdir(), "api-shared-report-output-"),
+  );
+  const sharedReports = path.join(shared, "reports");
+  fs.mkdirSync(sharedReports);
+  const other =
+    "<html><title>Unrelated reporter</title><p>original bytes</p></html>";
+  fs.writeFileSync(path.join(sharedReports, "existing.html"), other);
+  fs.mkdirSync(path.join(sharedReports, "user-folder.html"));
+  fs.writeFileSync(
+    path.join(sharedReports, "user-folder.html", "keep.txt"),
+    "keep original folder",
+  );
+  fs.writeFileSync(path.join(sharedReports, "old-owned.html"), html);
+  const legacyHtml = html
+    .replace(
+      "<title>Cucumber + Playwright API Report</title>",
+      "<title>Cucumber + Playwright Report</title>",
+    )
+    .replace(
+      '"cucumber-playwright-api-html-report.theme"',
+      '"cucumber-playwright-report.theme"',
+    );
+  fs.writeFileSync(path.join(sharedReports, "legacy-owned.html"), legacyHtml);
+  const current = writeExecutionReport(
+    sharedReports,
+    executionIdentity(null, "unit"),
+    () => html,
+    true,
+  );
+  assert.equal(
+    fs.readFileSync(path.join(sharedReports, "existing.html"), "utf8"),
+    other,
+    "unrelated HTML stays at its original path",
+  );
+  assert.equal(
+    fs.readFileSync(
+      path.join(sharedReports, "user-folder.html", "keep.txt"),
+      "utf8",
+    ),
+    "keep original folder",
+    "a directory ending .html is never archived",
+  );
+  assert.equal(
+    fs.readFileSync(
+      path.join(shared, "report-history", "old-owned.html"),
+      "utf8",
+    ),
+    html,
+    "only positively identified previous reporter HTML is archived",
+  );
+  assert(fs.existsSync(path.join(sharedReports, current)));
+  assert(!fs.existsSync(path.join(shared, "report-history", "existing.html")));
+  assert.equal(
+    fs.readFileSync(
+      path.join(shared, "report-history", "legacy-owned.html"),
+      "utf8",
+    ),
+    legacyHtml,
+    "known legacy product output is archived without changing its bytes",
+  );
   console.log(
     "Native attachment validation, limits, second-pass redaction, unlinked assertions, error privacy, shadowed bindings: PASSED",
   );

@@ -71,10 +71,32 @@ const bin = (module, file) => path.join(root, "node_modules", module, file);
 const cli = (args, expected = 0) =>
   node(bin(pkg, "dist/cli.js"), args, expected);
 function reportPath() {
+  const existing = path.join(root, "reports", "existing-reporter.html");
+  assert(
+    fs.statSync(existing).size > 0,
+    "existing reporter HTML stays at its configured path",
+  );
+  if (kind !== "cucumber")
+    assert.equal(
+      fs.readFileSync(existing, "utf8"),
+      "<!doctype html><title>Existing reporter</title><p>Preserved output</p>",
+    );
+  const history = path.join(root, "report-history");
+  assert(
+    !fs.existsSync(history) ||
+      !fs
+        .readdirSync(history)
+        .some((f) => /^existing-reporter(?:_\d+)?\.html$/.test(f)),
+    "other reporters' HTML is never moved into this reporter's history",
+  );
   const files = fs
     .readdirSync(path.join(root, "reports"))
-    .filter((f) => f.endsWith(".html"));
-  assert.equal(files.length, 1, "one current execution HTML");
+    .filter((f) => f.endsWith(".html") && f !== "existing-reporter.html");
+  assert.equal(
+    files.length,
+    1,
+    "one current HTML from this reporter; existing reporters remain intact",
+  );
   return path.join(root, "reports", files[0]);
 }
 function model() {
@@ -134,7 +156,7 @@ async function main() {
     if (native) {
       write(
         "sentinel.cjs",
-        `const fs=require('node:fs');module.exports=class{rows=[];onTestEnd(t,r){this.rows.push({t,r})}onEnd(){const rows=this.rows.map(({t,r})=>({name:t.title,status:r.status,retry:r.retry,outcome:t.outcome(),expectedStatus:t.expectedStatus}));fs.writeFileSync('native-results.json',JSON.stringify(rows.sort((a,b)=>(a.name+a.retry).localeCompare(b.name+b.retry))))}}`,
+        `const fs=require('node:fs');module.exports=class{rows=[];onTestEnd(t,r){this.rows.push({t,r})}onEnd(){const rows=this.rows.map(({t,r})=>({name:t.title,status:r.status,retry:r.retry,outcome:t.outcome(),expectedStatus:t.expectedStatus}));fs.writeFileSync('native-results.json',JSON.stringify(rows.sort((a,b)=>(a.name+a.retry).localeCompare(b.name+b.retry))));fs.mkdirSync('reports',{recursive:true});fs.writeFileSync('reports/existing-reporter.html','<!doctype html><title>Existing reporter</title><p>Preserved output</p>')}}`,
       );
       let config = `{testDir:'./spec',fullyParallel:true,workers:2,retries:1,reporter:[['./sentinel.cjs']],use:{baseURL:${JSON.stringify(base)},extraHTTPHeaders:{authorization:'Bearer client-secret-value'}}}`;
       if (projects)
@@ -240,7 +262,7 @@ Then('the value is unexpectedly 999',async({request})=>{const r=await request.ge
       write(
         "cucumber." + (esm ? "mjs" : "cjs"),
         (esm ? "export default async()=> (" : "module.exports=") +
-          `{default:{paths:['features/**/*.feature'],${esm ? "import" : "require"}:['${ts ? "compiled/support" : "support"}/**/*.${ts ? (esm ? "mjs" : "js") : extension}'],parallel:2,retry:1,format:['summary','json:native-results.json']}, smoke:{tags:'@smoke'}}` +
+          `{default:{paths:['features/**/*.feature'],${esm ? "import" : "require"}:['${ts ? "compiled/support" : "support"}/**/*.${ts ? (esm ? "mjs" : "js") : extension}'],parallel:2,retry:1,format:['summary','json:native-results.json','html:reports/existing-reporter.html']}, smoke:{tags:'@smoke'}}` +
           (esm ? ");" : ";"),
       );
       write(
@@ -319,6 +341,7 @@ After(async function(){if(this.api){await this.api.get('/after');await this.api.
             expectedExit ?? (extra.includes("@smoke") ? 0 : 1),
           );
     }
+    fs.mkdirSync(path.join(root, "reports"), { recursive: true });
     const baselineLog = await execute();
     if (!native)
       assert(baselineLog.includes("4 scenarios"), "original terminal summary");
@@ -665,7 +688,12 @@ After(async function(){if(this.api){await this.api.get('/after');await this.api.
       await execute();
       assert.equal(model().data.scenarios.length, 4);
     }
-    assert.equal(fs.readdirSync(path.join(root, "reports")).length, 1);
+    assert.equal(
+      fs.readdirSync(path.join(root, "reports")).length,
+      2,
+      "one owned HTML plus the original reporter's separate HTML",
+    );
+    reportPath();
     if (kind === "playwright" && process.env.VERIFY_SHARDS === "1") {
       for (const n of [1, 2]) {
         await node(
@@ -738,6 +766,7 @@ After(async function(){if(this.api){await this.api.get('/after');await this.api.
       attempts: attempts.length,
       calls: calls.length,
       assertions: assertions.length,
+      existingHtmlReporterPreserved: "PASSED",
       report: reportPath(),
       consumer: root,
     };

@@ -54,7 +54,7 @@ Keep `.cucumber-api-report` backups until rollback is no longer needed. Rollback
 - Supported Node.js and Playwright equality assertions, actual expected/received values and response identity links, including recognized JSONPath/XPath expressions.
 - Global and worker evidence in its own scope; per-scenario evidence under the actual step or hook.
 - Request, Response and Assertions details, sanitized Copy as cURL, search, filters and light/dark themes.
-- Exactly one consolidated current execution HTML in `reports/`; previous executions follow the archive policy in `report-history/`. Tag/profile selections include only the selected scenarios. Temporary verification outputs stay separate.
+- Exactly one consolidated current execution HTML from this reporter in `reports/`; its previous executions follow the archive policy in `report-history/`. Existing reporters keep their own output files, including HTML in a shared folder. Tag/profile selections include only the selected scenarios. Temporary verification outputs stay separate.
 - Native Playwright blob report consolidation with sanitized hook companions for distributed runs.
 
 ## Compatibility

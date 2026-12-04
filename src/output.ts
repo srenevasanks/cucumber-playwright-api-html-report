@@ -70,6 +70,34 @@ export function executionIdentity(
     filename: `${name}_${stamp}.html`,
   };
 }
+/** Identify this product's existing HTML without reading payloads or following links. */
+function ownedReport(file: string): boolean {
+  try {
+    if (!fs.lstatSync(file).isFile()) return false;
+    const fd = fs.openSync(file, "r");
+    try {
+      const buffer = Buffer.alloc(4096);
+      const bytes = fs.readSync(fd, buffer, 0, buffer.length, 0);
+      const head = buffer.toString("utf8", 0, bytes);
+      return [
+        [
+          "Cucumber + Playwright API Report",
+          "cucumber-playwright-api-html-report.theme",
+        ],
+        ["Cucumber + Playwright Report", "cucumber-playwright-report.theme"],
+      ].some(
+        ([title, theme]) =>
+          head.includes("<title>" + title + "</title>") &&
+          head.includes('"' + theme + '"'),
+      );
+    } finally {
+      fs.closeSync(fd);
+    }
+  } catch {
+    // Unidentified/unreadable files belong to the caller, never the archiver.
+    return false;
+  }
+}
 export function writeExecutionReport(
   directory: string,
   identity: ExecutionIdentity,
@@ -79,7 +107,12 @@ export function writeExecutionReport(
   fs.mkdirSync(directory, { recursive: true });
   const history = path.resolve(directory, "../report-history");
   const previous = archivePrevious
-    ? fs.readdirSync(directory).filter((name) => name.endsWith(".html"))
+    ? fs
+        .readdirSync(directory)
+        .filter(
+          (name) =>
+            name.endsWith(".html") && ownedReport(path.join(directory, name)),
+        )
     : [];
   if (archivePrevious) fs.mkdirSync(history, { recursive: true });
   const original = identity.filename.replace(/\.html$/, "");
@@ -136,7 +169,11 @@ export function reportConfiguration(
   ) {
     const all = [base.tags, ...values].filter(Boolean);
     expression =
-      all.length === 1 ? all[0] : all.map((t) => "(" + t + ")").join(" and ");
+      all.length === 0
+        ? null
+        : all.length === 1
+          ? all[0]
+          : all.map((t) => "(" + t + ")").join(" and ");
     source = "Documented CLI tag options; no private parser access";
   }
   return {

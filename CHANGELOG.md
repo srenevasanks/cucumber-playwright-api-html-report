@@ -7,6 +7,7 @@
 - Preserves original execution results, retries, existing reporters and client response identity. Hook skips and failures remain distinct; aborted callbacks retain honest completion status.
 - Provides reviewed automatic setup with backups, configuration validation, idempotence and protected rollback, without forced framework upgrades.
 - Generates one consolidated offline execution report, with native blob-shard consolidation and sanitized hook companions.
+- Preserves other reporters' HTML files in shared output folders; archives only positively identified output from this package.
 - Expands independent tarball verification to nine exact framework/source/module combinations across Windows, Linux and macOS on two Node.js versions. Release acceptance requires the complete workflow for the reviewed commit.
 - Includes genuine diagnostic screenshots and a downloadable API report. The approved report layout and themes are preserved.
 

@@ -32,7 +32,7 @@ Lifecycle checks cover native suite/test hooks, custom test and worker fixtures,
 
 Real JSONPath/XPath equality assertions retain actual response identity, including assertions in later steps/hooks. Synchronous Playwright soft equality uses the public error count. Unsupported operands are explicitly unavailable. Global requests remain global/worker evidence rather than being assigned to unrelated scenarios.
 
-Native tests execute and consolidate two real blob shards. Cucumber profiles execute consecutive smoke/regression selections and verify that only the latest selected scenarios appear in one current HTML. Offline Chromium checks Dashboard, Features, Scenarios, Failed, scenario/global request dialogs, all tabs, sanitized cURL and Escape/focus/scroll restoration.
+Native tests execute and consolidate two real blob shards. Cucumber profiles execute consecutive smoke/regression selections and verify that only the latest selected scenarios appear in one current package-owned HTML. Existing native/BDD HTML sentinels and Cucumber's original HTML formatter share the output folder and must retain their configured outputs without being archived by this package. Unit checks also preserve unrelated HTML and directories ending in .html. Offline Chromium checks Dashboard, Features, Scenarios, Failed, scenario/global request dialogs, all tabs, sanitized cURL and Escape/focus/scroll restoration.
 
 ## Local candidate evidence
 

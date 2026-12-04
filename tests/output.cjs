@@ -6,6 +6,7 @@ const { run } = require("../scripts/run.cjs"),
 async function main() {
   const root = path.resolve(__dirname, ".."),
     directory = path.join(root, "reports");
+  fs.mkdirSync(directory, { recursive: true });
   let final;
   const { loadConfiguration } = await import("@cucumber/cucumber/api");
   const config = await loadConfiguration({}, { cwd: root });
