@@ -1,69 +1,89 @@
-# Cucumber Playwright API HTML Report
+# Playwright API HTML Report
 
-A single, self-contained HTML report for **API automation using Cucumber.js and Playwright**. Review features, scenarios, steps, HTTP requests, responses, assertions and failures in one place.
+One offline HTML report for API automation with **Cucumber.js, Playwright Test and Playwright-BDD**. Investigate scenarios, attempts, steps, hooks, requests, responses and genuine assertion results together.
 
-[View npm package](https://www.npmjs.com/package/cucumber-playwright-api-html-report) · [Download sample HTML](https://raw.githubusercontent.com/srenevasanks/cucumber-playwright-api-html-report/main/docs/sample-report.html)
+[Download sample HTML](https://raw.githubusercontent.com/srenevasanks/cucumber-playwright-api-html-report/d609ae900ec9aa83bac56a889a300c0280708ea1/docs/sample-report.html) · [Compatibility checks](https://github.com/srenevasanks/cucumber-playwright-api-html-report/actions/workflows/universal-api-verification.yml) · [Release notes](CHANGELOG.md)
 
-## See the report
+![Execution dashboard](https://raw.githubusercontent.com/srenevasanks/cucumber-playwright-api-html-report/d609ae900ec9aa83bac56a889a300c0280708ea1/docs/images/dashboard.png)
 
-**Dashboard**
+![Failure investigation](https://raw.githubusercontent.com/srenevasanks/cucumber-playwright-api-html-report/d609ae900ec9aa83bac56a889a300c0280708ea1/docs/images/failed.png)
 
-![Execution dashboard](https://raw.githubusercontent.com/srenevasanks/cucumber-playwright-api-html-report/main/docs/images/dashboard.png)
+![Request details and assertion evidence](https://raw.githubusercontent.com/srenevasanks/cucumber-playwright-api-html-report/d609ae900ec9aa83bac56a889a300c0280708ea1/docs/images/request-details.png)
 
-**Request and response**
+These screenshots and the downloadable sample come from real API executions against a local demonstration server. The sample deliberately fails assertions so you can inspect HTTP `200`, response value `7`, and expected value `999`. Its credentials are artificial and redacted. Download the HTML and open it in a browser; no server is needed to view it.
 
-![Request details](https://raw.githubusercontent.com/srenevasanks/cucumber-playwright-api-html-report/main/docs/images/request.png)
+## Install and set up
 
-![Response details](https://raw.githubusercontent.com/srenevasanks/cucumber-playwright-api-html-report/main/docs/images/response.png)
-
-**Assertions**
-
-![Assertion evidence](https://raw.githubusercontent.com/srenevasanks/cucumber-playwright-api-html-report/main/docs/images/assertions.png)
-
-[Download the sample report](https://raw.githubusercontent.com/srenevasanks/cucumber-playwright-api-html-report/main/docs/sample-report.html) and open it locally in a browser. It contains synthetic API test data and requires no server.
-
-## Compatibility — read before installing
-
-**Currently supported and tested:** Cucumber.js **13.3.x** running Playwright **1.65.x APIRequestContext** tests, on Node.js **24.11+ (24.x)**, with JavaScript or TypeScript. CommonJS and ESM support files are supported within this tested setup.
-
-**Not currently supported:** `playwright-bdd` (including 9.2.x), Playwright Test runner-only projects, Playwright **1.56.x**, and older Cucumber.js versions. This package cannot be safely added to those projects without a separately developed and verified adapter. **Do not run automatic setup on an unsupported framework.**
-
-This is a Cucumber.js reporter, **not** a universal reporter for every framework that uses `.feature` files. We are working to extend compatibility; no framework upgrades should be performed solely to install this reporter.
-
-## Install and run (supported frameworks)
-
-In an existing compatible Cucumber.js + Playwright API project:
+Version **2.0.0** is prepared for review. Install the supplied release tarball in an existing automation project:
 
 ```bash
-npm install --save-dev cucumber-playwright-api-html-report
+npm install --save-dev ./cucumber-playwright-api-html-report-2.0.0.tgz
 npx cucumber-playwright-api-html-report setup --dry-run
 npx cucumber-playwright-api-html-report setup
-npx cucumber-js --tags "@regression"
 ```
 
-The dry run shows proposed integration changes. The setup command requires approval, automatically applies supported configuration/import changes, and keeps backups for rollback. **Installing the package alone does not capture HTTP requests.** You do not need to add reporter logging to individual test steps.
+Setup shows the proposed changes and asks for approval. It adapts recognized configuration, imports and callbacks, preserves existing reporters and keeps backups. It does not upgrade your framework or add logging to individual tests. Installing the package alone does not enable capture.
 
-Open the generated report in `reports/`. **One Cucumber execution produces one consolidated HTML report**, with scenarios, steps, request/response details and available assertion evidence. Separate executions may produce their own historical reports.
-
-To undo approved setup changes:
+Continue using your original runner commands, for example:
 
 ```bash
+# Cucumber.js
+npx cucumber-js --tags "@smoke"
+
+# Playwright Test
+npx playwright test
+
+# Playwright-BDD: regenerate with your existing bddgen command first
+npx bddgen
+npx playwright test
+```
+
+Use `setup --framework cucumber|playwright|playwright-bdd --config <file>` when detection is ambiguous. Reviewed noninteractive setup accepts `--yes`. Repeating setup is idempotent. Undo it with:
+
+```bash
+npx cucumber-playwright-api-html-report rollback --dry-run
 npx cucumber-playwright-api-html-report rollback
 ```
 
-## What the report includes
+Keep `.cucumber-api-report` backups until rollback is no longer needed. Rollback protects files edited after setup. When moving from an earlier generated integration, roll back with the original backups before running the new setup.
 
-- Cucumber feature, scenario, step, hook, retry and failure results.
-- Actual captured Playwright API requests, responses and HTTP status codes.
-- Supported real assertion evidence and links to related requests.
-- Request/Response/Assertions viewer, sanitized Copy as cURL and light/dark themes.
-- A self-contained, offline HTML file; no extra report files per scenario.
+## What you get
 
-Unsupported assertion patterns retain their native test outcome but may not expose individual expected/actual values. API activity in global `BeforeAll`/`AfterAll` hooks is not automatically captured.
+- Framework-first navigation: features/scenarios or native tests, execution attempts, hooks and steps.
+- Actual HTTP methods, endpoints, statuses, timing, sanitized headers and bodies. An expected `404`, an assertion failure after `200`, and a transport error remain distinct.
+- Supported Node.js and Playwright equality assertions, actual expected/received values and response identity links, including recognized JSONPath/XPath expressions.
+- Global and worker evidence in its own scope; per-scenario evidence under the actual step or hook.
+- Request, Response and Assertions details, sanitized Copy as cURL, search, filters and light/dark themes.
+- Exactly one consolidated current execution HTML in `reports/`; previous executions follow the archive policy in `report-history/`. Tag/profile selections include only the selected scenarios. Temporary verification outputs stay separate.
+- Native Playwright blob report consolidation with sanitized hook companions for distributed runs.
 
-## Privacy
+## Compatibility
 
-Sensitive credentials, tokens and configured secrets are redacted from captured evidence. Always review generated reports before sharing real API payloads. The bundled sample uses synthetic data.
+Node.js **22.12+ within 22.x**, or **24.x**, is required. The release matrix runs these exact combinations on hosted Windows, Ubuntu 24.04 and macOS, using Node **22.21.1** and **24.11.1**. Check the successful workflow run for the reviewed commit; peer dependency ranges do not certify every possible version combination.
+
+| Runner                 | Playwright | Source / module       | Architecture                             |
+| ---------------------- | ---------- | --------------------- | ---------------------------------------- |
+| Playwright Test 1.56.1 | 1.56.1     | JavaScript / CommonJS | Custom client and derived fixtures       |
+| Playwright Test 1.60.0 | 1.60.0     | JavaScript / ESM      | Static SDK imports and fixtures          |
+| Playwright Test 1.65.1 | 1.65.1     | TypeScript / ESM      | Two projects, NodeNext build             |
+| Cucumber.js 12.2.0     | 1.56.1     | JavaScript / ESM      | Profiles and existing formatters         |
+| Cucumber.js 12.4.0     | 1.60.0     | TypeScript / ESM      | YAML profiles, frozen custom World       |
+| Cucumber.js 13.3.0     | 1.65.1     | TypeScript / CommonJS | JSON profiles, existing build            |
+| Playwright-BDD 8.4.1   | 1.56.1     | TypeScript / CommonJS | Custom TestType and original generator   |
+| Playwright-BDD 9.0.0   | 1.60.0     | TypeScript / ESM      | Worker/step hooks and fixtures           |
+| Playwright-BDD 9.2.1   | 1.65.1     | JavaScript / ESM      | Namespace imports and original generator |
+
+Each consumer is executed before installation, then with the actual tarball, and again after rollback. Checks compare native results, existing reporters, request/response identities, assertion ownership, privacy, idempotence, parallel workers and retries. Offline browser checks exercise the report and clipboard.
+
+## Capture boundaries
+
+Automatic setup supports recognized source imports and callback structures, including source-visible custom API clients. Opaque precompiled clients, dynamic imports, unsupported callback syntax and arbitrary assertion libraries are not automatically instrumented. Unsafe configurations are refused before changes.
+
+Hooks include native suite/test hooks and fixtures, configured global setup/teardown and returned cleanup, Cucumber lifecycle/step hooks, and BDD scenario/step hooks. BDD 9 additionally exposes worker hooks. Callback completion can remain **Unknown** when the runner aborts it; the native owning failure remains visible. Unsupported matcher operands, including asynchronous soft/poll assertions, are explicitly unavailable rather than invented.
+
+Cucumber distributed-stream merging, UI/watch mode, repeated in-process runner sessions and abrupt process termination are not verified. Graceful SIGINT checks run on Unix; Windows forced termination is not claimed as graceful shutdown.
+
+Credentials and configured secret values are redacted before embedding or copying. Unknown secrets and screenshot pixels cannot be recognized reliably. Review reports before sharing real payloads. See [Security and privacy](SECURITY.md).
 
 ## License
 

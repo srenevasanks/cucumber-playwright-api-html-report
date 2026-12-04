@@ -173,7 +173,7 @@ function route(method${ts ? ":string" : ""},endpoint${ts ? ":string" : ""}){cons
 const saved=new WeakMap${ts ? "<object,any>" : ""}();
 async function exchange(label${ts ? ":string" : ""},world${ts ? "?:object" : ""}){const c=await request.newContext({extraHTTPHeaders:{authorization:'Bearer hook-client-secret'}});try{const results=await Promise.all([c.get(route('GET','/'+label+'/a')),c.post(route('POST','/'+label+'/b'),{data:{password:'hook-body-secret'}})]);for(const r of results){strictEqual(r.status(),200);const data=await r.json();strictEqual(data.value,7);if(world&&r===results[0])saved.set(world,data)}${kind !== "cucumber" ? "strictEqual('project-policy-value','project-policy-value');" : ""}return results[0]}finally{await c.dispose()}}
 async function laterFailure(){const c=await request.newContext();try{const r=await c.get(route('GET','/later-failure'));const body=await r.json();strictEqual(body.value,999)}finally{await c.dispose()}}
-async function paths(){const c=await request.newContext();try{const r=await c.get(route('GET','/path-json'));const data=await r.json();strictEqual((JSONPath({path:'$.value',json:data})${ts ? " as unknown[]" : ""})[0],7);${kind !== "cucumber" ? "if(process.env.HOOK_MODE==='soft'){expect.soft(data.value).toBe(999);expect.soft(data.value).toBe(998);expect.soft(data.value).toBe(7)}" : ""}if(process.env.HOOK_MODE==='caught'){for(const expected of [999,998]){try{strictEqual(data.value,expected)}catch(error){strictEqual(Boolean(error),true)}}strictEqual(data.value,7)}const x=await c.get(route('GET','/xml'));const doc${ts ? ":any" : ""}=new DOMParser().parseFromString(await x.text(),'text/xml');strictEqual(select('string(/root/value)',doc),'7');strictEqual(select('string(/root/token)',doc),'hook-xml-secret')}finally{await c.dispose()}}
+async function paths(){const c=await request.newContext();try{const r=await c.get(route('GET','/path-json'));const data=await r.json();strictEqual((JSONPath({path:'$.value',json:data})${ts ? " as unknown[]" : ""})[0],7);${kind !== "cucumber" ? "if(['soft','suitesoft'].includes(process.env.HOOK_MODE||'')){expect.soft(data.value).toBe(999);expect.soft(data.value).toBe(998);expect.soft(data.value).toBe(7)}" : ""}if(process.env.HOOK_MODE==='caught'){for(const expected of [999,998]){try{strictEqual(data.value,expected)}catch(error){strictEqual(Boolean(error),true)}}strictEqual(data.value,7)}const x=await c.get(route('GET','/xml'));const doc${ts ? ":any" : ""}=new DOMParser().parseFromString(await x.text(),'text/xml');strictEqual(select('string(/root/value)',doc),'7');strictEqual(select('string(/root/token)',doc),'hook-xml-secret')}finally{await c.dispose()}}
 ${esm || ts ? "export {exchange,paths,laterFailure,saved};" : "exports.exchange=exchange;exports.paths=paths;exports.laterFailure=laterFailure;exports.saved=saved;"}
 `;
     write("clients/api." + ext, client);
@@ -199,7 +199,7 @@ ${esm || ts ? "export {exchange,paths,laterFailure,saved};" : "exports.exchange=
         imp("{ test as base }", testImport) +
           imp("{ exchange,paths,laterFailure }", "../clients/api." + ext) +
           imp("{ strictEqual }", "node:assert") +
-          `${esm || ts ? "export const test=" : "const test=exports.test="}base.extend${ts ? "<{local:string},{workerClient:string}>" : ""}({"workerClient":[async({},use)=>{await exchange('worker-setup');if(process.env.HOOK_MODE==='workerfail')strictEqual(7,999);if(process.env.HOOK_MODE==='workertimeout')await new Promise(()=>{});await use('worker');await exchange('worker-teardown')},{scope:'worker',auto:true,timeout:process.env.HOOK_MODE==='workertimeout'?500:30000}],async local({},use){await exchange('fixture-setup');await use('local');await exchange('fixture-teardown')}});`,
+          `${esm || ts ? "export const test=" : "const test=exports.test="}base.extend${ts ? "<{local:string},{workerClient:string}>" : ""}({"workerClient":[async({},use)=>{await exchange('worker-setup');if(process.env.HOOK_MODE==='workerskip')base.skip();if(process.env.HOOK_MODE==='workerfail')strictEqual(7,999);if(process.env.HOOK_MODE==='workertimeout')await new Promise(()=>{});await use('worker');await exchange('worker-teardown')},{scope:'worker',auto:true,timeout:process.env.HOOK_MODE==='workertimeout'?500:30000}],async local({},use){await exchange('fixture-setup');if(process.env.HOOK_MODE==='fixtureskip')base.skip();await use('local');await exchange('fixture-teardown');if(process.env.HOOK_MODE==='fixtureafterskip')base.skip()}});`,
       );
       let config = `{projects:[{name:'hooks',metadata:{apiReport:{secretValues:['project-policy-value']}}}],globalTimeout:process.env.HOOK_MODE==='globaltimeout'?3000:0,testDir:'spec',workers:2,fullyParallel:true,retries:2,globalSetup:'./support/setup.${ext}',globalTeardown:'./support/teardown.${ext}',reporter:[['./sentinel.cjs']]}`;
       if (kind === "playwright") {
@@ -209,10 +209,10 @@ ${esm || ts ? "export {exchange,paths,laterFailure,saved};" : "exports.exchange=
             imp("{ exchange,paths,laterFailure }", "../clients/api." + ext) +
             imp("{ strictEqual }", "node:assert") +
             `
-test.beforeAll(async()=>{await exchange('before-all');if(process.env.HOOK_MODE==='suitefail')strictEqual(7,999);if(process.env.HOOK_MODE==='suiteskip')test.skip();if(process.env.HOOK_MODE==='suitetimeout'){test.setTimeout(500);await new Promise(()=>{})}});
-test.afterAll(async()=>{await exchange('after-all')});
-test.beforeEach(async({},info)=>{await exchange('before-each');if(process.env.HOOK_MODE==='retry')strictEqual(info.retry,2);if(process.env.HOOK_MODE==='failed')strictEqual(7,999);if(process.env.HOOK_MODE==='skipped')test.skip();if(process.env.HOOK_MODE==='timeout'){test.setTimeout(150);await new Promise(()=>{})}});
-test.afterEach(async()=>{await exchange('after-each');if(process.env.HOOK_MODE==='afterfail')strictEqual(7,999)});
+test.beforeAll(async()=>{await exchange('before-all');if(process.env.HOOK_MODE==='suitefail')strictEqual(7,999);if(process.env.HOOK_MODE==='suitesoft')await paths();if(['suiteskip','suiteafterfail','suitehookskip'].includes(process.env.HOOK_MODE||''))test.skip();if(process.env.HOOK_MODE==='suitetimeout'){test.setTimeout(500);await new Promise(()=>{})}});
+test.afterAll(async()=>{await exchange('after-all');if(process.env.HOOK_MODE==='suiteafterfail')strictEqual(7,999);if(process.env.HOOK_MODE==='suitehookskip')test.skip()});
+test.beforeEach(async({},info)=>{await exchange('before-each');if(process.env.HOOK_MODE==='retry')strictEqual(info.retry,2);if(process.env.HOOK_MODE==='failed')strictEqual(7,999);if(['skipped','hookskips'].includes(process.env.HOOK_MODE||''))test.skip();if(process.env.HOOK_MODE==='timeout'){test.setTimeout(150);await new Promise(()=>{})}});
+test.afterEach(async()=>{await exchange('after-each');if(process.env.HOOK_MODE==='afterfail')strictEqual(7,999);if(process.env.HOOK_MODE==='hookskips')test.skip()});
 for(const name of ['first scenario','second scenario'])test(name,async({local})=>{strictEqual(local,'local');await test.step('first successful step',async()=>{await exchange('step-first');await paths();if(process.env.HOOK_MODE==='interrupted'){await exchange('interrupt-ready');await new Promise(()=>{})}});await test.step('later assertion-only step',async()=>{strictEqual(7,7);if(process.env.HOOK_MODE==='latefail'){await laterFailure()}})});
 `,
         );
@@ -237,7 +237,7 @@ for(const name of ['first scenario','second scenario'])test(name,async({local})=
             imp("{ strictEqual }", "node:assert") +
             `
 const {Given,Then,Before,After,BeforeAll,AfterAll,BeforeStep:setupStep,AfterStep${!bdd.startsWith("8.") ? ",BeforeWorker:setupWorker,AfterWorker:cleanupWorker" : ""}}=createBdd(test);
-${!bdd.startsWith("8.") ? "setupWorker(async({})=>{await exchange('bdd-worker-before')});cleanupWorker(async({})=>{await exchange('bdd-worker-after')});" : ""}
+${!bdd.startsWith("8.") ? "setupWorker({timeout:process.env.HOOK_MODE==='bddworkertimeout'?500:30000},async({})=>{await exchange('bdd-worker-before');if(process.env.HOOK_MODE==='bddworkerfail')strictEqual(7,999);if(process.env.HOOK_MODE==='bddworkerskip')test.skip();if(process.env.HOOK_MODE==='bddworkertimeout')await new Promise(()=>{})});cleanupWorker(async({})=>{await exchange('bdd-worker-after')});" : ""}
 setupStep({timeout:process.env.HOOK_MODE==='steptimeout'?150:5000},async({})=>{await exchange('bdd-before-step');if(process.env.HOOK_MODE==='stepfail')strictEqual(7,999);if(process.env.HOOK_MODE==='stepskip')test.skip();if(process.env.HOOK_MODE==='steptimeout')await new Promise(()=>{})});AfterStep({name:'Verification after-step'},async({})=>{await exchange('bdd-after-step');if(process.env.HOOK_MODE==='stepafterfail')strictEqual(7,999)});
 BeforeAll(async({})=>{await exchange('bdd-before-all');if(process.env.HOOK_MODE==='suitefail')strictEqual(7,999)});AfterAll(async({})=>{await exchange('bdd-after-all')});
 Before(async({$testInfo})=>{await exchange('bdd-before');if(process.env.HOOK_MODE==='retry')strictEqual($testInfo.retry,2);if(process.env.HOOK_MODE==='failed')strictEqual(7,999);if(process.env.HOOK_MODE==='skipped')test.skip();if(process.env.HOOK_MODE==='timeout'){$testInfo.setTimeout(150);await new Promise(()=>{})}});
@@ -391,6 +391,13 @@ BeforeStep(async function(){await exchange('cucumber-before-step',this)});AfterS
                       "skipped",
                       "stepskip",
                       "suiteskip",
+                      "suiteafterfail",
+                      "workerskip",
+                      "fixtureskip",
+                      "fixtureafterskip",
+                      "bddworkerskip",
+                      "suitehookskip",
+                      "hookskips",
                     ].includes(mode)
                   ? 0
                   : 1,
@@ -473,9 +480,16 @@ BeforeStep(async function(){await exchange('cucumber-before-step',this)});AfterS
             "workerfail",
             "workertimeout",
             "suitefail",
+            "workerskip",
+            "fixtureskip",
+            "fixtureafterskip",
             ...(kind === "playwright"
               ? [
                   "suiteskip",
+                  "suiteafterfail",
+                  "suitehookskip",
+                  "hookskips",
+                  "suitesoft",
                   "suitetimeout",
                   ...(process.platform !== "win32" ? ["interrupted"] : []),
                 ]
@@ -483,7 +497,15 @@ BeforeStep(async function(){await exchange('cucumber-before-step',this)});AfterS
           ]
         : ["pending", "undefined"]),
       ...(kind === "playwright-bdd"
-        ? ["stepfail", "steptimeout", "stepskip", "stepafterfail"]
+        ? [
+            "stepfail",
+            "steptimeout",
+            "stepskip",
+            "stepafterfail",
+            ...(!bdd.startsWith("8.")
+              ? ["bddworkerfail", "bddworkerskip", "bddworkertimeout"]
+              : []),
+          ]
         : []),
     ];
     const baseline = {};
@@ -692,7 +714,10 @@ BeforeStep(async function(){await exchange('cucumber-before-step',this)});AfterS
                 "separate genuine BDD hook executions and assertions",
               );
         }
-      if (kind !== "cucumber" && ["skipped", "stepskip"].includes(mode))
+      if (
+        kind !== "cucumber" &&
+        ["skipped", "stepskip", "hookskips"].includes(mode)
+      )
         for (const a of data.scenarios.flatMap((s) => s.attempts)) {
           const phase =
             kind === "playwright"
@@ -708,6 +733,13 @@ BeforeStep(async function(){await exchange('cucumber-before-step',this)});AfterS
             !a.steps.some((st) => st.status === "FAILED"),
             "native skip propagation is not presented as a hook failure",
           );
+          if (mode === "hookskips")
+            assert(
+              a.steps.some(
+                (st) => st.phase === "AFTER_EACH" && st.status === "SKIPPED",
+              ),
+              "a second real skip remains a skip when expectedStatus was already skipped",
+            );
         }
       if (kind === "playwright-bdd" && mode === "steptimeout")
         for (const a of data.scenarios.flatMap((s) => s.attempts)) {
@@ -872,6 +904,78 @@ BeforeStep(async function(){await exchange('cucumber-before-step',this)});AfterS
           "public worker fixture failure preserves genuine evidence",
         );
       }
+      if (mode === "workerskip") {
+        const hooks = data.runHooks.filter((h) => h.phase === "WORKER_FIXTURE");
+        assert(hooks.length > 0);
+        assert(
+          hooks.every(
+            (h) => h.status === "SKIPPED" && !h.error && h.calls.length === 2,
+          ),
+          "worker fixture skip keeps actual setup evidence without a false failure",
+        );
+      }
+      if (["workerskip", "fixtureskip", "fixtureafterskip"].includes(mode)) {
+        assert(
+          data.scenarios.some((s) => s.status === "SKIPPED"),
+          "actual native skipped scenarios preserved alongside unaffected scenarios",
+        );
+        for (const attempt of data.scenarios
+          .flatMap((s) => s.attempts)
+          .filter((a) => a.status === "SKIPPED")) {
+          const hooks = attempt.steps.filter((st) => st.kind === "hook");
+          assert(
+            !hooks.some((st) => st.status === "FAILED"),
+            "fixture skip control is not a hook failure",
+          );
+          assert(
+            hooks.some(
+              (st) =>
+                st.phase === "PLAYWRIGHT_FIXTURE" && st.status === "SKIPPED",
+            ),
+            "actual fixture skip span is visible",
+          );
+        }
+      }
+      if (
+        ["bddworkerfail", "bddworkerskip", "bddworkertimeout"].includes(mode)
+      ) {
+        if (mode === "bddworkerskip")
+          for (const attempt of data.scenarios
+            .flatMap((s) => s.attempts)
+            .filter((a) => a.status === "SKIPPED"))
+            assert(
+              !attempt.steps.some(
+                (st) => st.kind === "hook" && st.status === "FAILED",
+              ),
+              "native BDD skip containers are skipped, not failed",
+            );
+        const hooks = data.runHooks.filter(
+          (h) =>
+            h.phase === "BDD_WORKER_HOOK" &&
+            h.calls.some((c) =>
+              new URL(c.url).pathname.startsWith("/bdd-worker-before/"),
+            ),
+        );
+        assert(hooks.length, "actual BDD BeforeWorker callback captured");
+        for (const hook of hooks) {
+          assert.equal(hook.calls.length, 2);
+          if (mode === "bddworkerfail") {
+            assert.equal(hook.status, "FAILED");
+            assert(
+              hook.assertions.some(
+                (a) => !a.passed && a.expected === 999 && a.actual === 7,
+              ),
+            );
+          } else if (mode === "bddworkerskip") {
+            assert.equal(hook.status, "SKIPPED");
+            assert.equal(hook.error, undefined);
+          } else
+            assert(
+              ["FAILED", "UNKNOWN"].includes(hook.status),
+              "an aborted worker callback never claims successful completion",
+            );
+        }
+      }
       if (mode === "soft")
         for (const s of data.scenarios)
           for (const a of s.attempts) {
@@ -884,6 +988,104 @@ BeforeStep(async function(){await exchange('cucumber-before-step',this)});AfterS
               "soft outcomes come from public error counter",
             );
           }
+      if (mode === "suiteafterfail") {
+        assert.equal(
+          data.run.status,
+          "PASSED",
+          "native final skip/retry outcome is preserved",
+        );
+        const before = data.runHooks.filter((h) => h.phase === "BEFORE_ALL");
+        const after = data.runHooks.filter((h) => h.phase === "AFTER_ALL");
+        assert(
+          before.length && after.length,
+          "both actual suite lifecycle scopes retained",
+        );
+        assert(
+          before.every((h) => h.status === "SKIPPED" && !h.error),
+          "suite skip remains a skip",
+        );
+        for (const attempt of data.scenarios.flatMap((s) => s.attempts)) {
+          assert(
+            attempt.steps
+              .filter((st) => st.text === "beforeAll hook")
+              .every((st) => st.status === "SKIPPED" && !st.error),
+            "the exact native skip span retains its own outcome",
+          );
+          assert(
+            !attempt.steps.some(
+              (st) =>
+                st.phase === "TEST_BODY" &&
+                st.error &&
+                !st.calls.length &&
+                !st.assertions.length,
+            ),
+            "an attempt-level cleanup error is not presented as an executed body",
+          );
+        }
+        assert(
+          after.every(
+            (h) =>
+              h.status === "FAILED" &&
+              h.assertions.some(
+                (a) => !a.passed && a.expected === 999 && a.actual === 7,
+              ),
+          ),
+          "cleanup failure cannot be classified from the earlier skipped test outcome",
+        );
+      }
+      if (mode === "suitehookskip") {
+        const hooks = data.runHooks.filter((h) =>
+          ["BEFORE_ALL", "AFTER_ALL"].includes(h.phase),
+        );
+        assert(
+          hooks.some((h) => h.phase === "BEFORE_ALL") &&
+            hooks.some((h) => h.phase === "AFTER_ALL"),
+        );
+        assert(
+          hooks.every((h) => h.status === "SKIPPED" && !h.error),
+          "both actual suite skip controls remain skipped",
+        );
+      }
+      if (mode === "suitesoft") {
+        const hooks = data.runHooks.filter((h) => h.phase === "BEFORE_ALL");
+        assert(hooks.length);
+        for (const hook of hooks) {
+          const failures = hook.assertions.filter(
+            (a) => !a.passed && [999, 998].includes(a.expected),
+          );
+          assert.equal(failures.length, 2);
+          assert(
+            failures.every(
+              (a) =>
+                a.actual === 7 &&
+                hook.calls.some(
+                  (c) =>
+                    c.id === a.callId &&
+                    new URL(c.url).pathname === "/path-json",
+                ),
+            ),
+            "both global soft failures link to their genuine response",
+          );
+        }
+        const native = fs
+          .readFileSync(path.join(root, "native-events.ndjson"), "utf8")
+          .trim()
+          .split("\n")
+          .filter(Boolean)
+          .map(JSON.parse)
+          .filter((e) => e.mode === mode);
+        if (
+          native.some((e) =>
+            e.steps.some(
+              (st) => st.category === "hook" && st.title === "beforeAll hook",
+            ),
+          )
+        )
+          assert(
+            hooks.every((h) => h.status === "FAILED"),
+            "public native hook failures override callback completion",
+          );
+      }
       if (mode === "latefail")
         for (const s of data.scenarios)
           for (const a of s.attempts) {

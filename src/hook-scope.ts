@@ -102,6 +102,7 @@ export function withHookScope<T>(
     options: { body: string; contentType: string },
   ) => unknown,
   errorCount?: () => number,
+  skipped?: (error?: unknown) => boolean,
 ): T {
   const dir = directory();
   if (!dir) return operation();
@@ -180,14 +181,25 @@ export function withHookScope<T>(
       if (!state.active) return;
       state.active = false;
       payload.duration = Date.now() - started;
-      payload.status = failed || error ? "FAILED" : "PASSED";
+      let controlSkip = false;
+      try {
+        controlSkip = skipped?.(error) === true;
+      } catch {
+        /* An unavailable control marker cannot replace the original result. */
+      }
+      payload.status = controlSkip
+        ? "SKIPPED"
+        : failed || error
+          ? "FAILED"
+          : "PASSED";
       if (
         meta.ownerAttemptId &&
         typeof result === "string" &&
         ["skipped", "pending"].includes(result)
       )
         payload.controlResult = result;
-      if (failed || error) payload.error = safeError(error, options);
+      if (!controlSkip && (failed || error))
+        payload.error = safeError(error, options);
       persist();
     },
   };

@@ -67,7 +67,12 @@ export default class ApiPlaywrightReporter implements Reporter {
   private lateFinalizer?: () => void;
   private runOutcomes = new Map<
     string,
-    { status: string; error?: string; duration: number | null }
+    {
+      status: string;
+      error?: string;
+      duration: number | null;
+      skipNodes?: ExecutionStep[];
+    }
   >();
   constructor(private options: ReportOptions = {}) {}
   onBegin(_config: FullConfig, suite: Suite) {
@@ -124,6 +129,22 @@ export default class ApiPlaywrightReporter implements Reporter {
         assertions: [],
         attachments: [],
       });
+    // The SDK reports skip control on hook containers as a step error, while
+    // omitting it from actual result.errors. Keep that public distinction.
+    if (test.expectedStatus === "skipped")
+      for (const [native, step] of stepMap)
+        if (
+          step.kind === "hook" &&
+          /^Error: Test is skipped:/.test(native.error?.message ?? "") &&
+          !result.errors.some(
+            (error) =>
+              error.message === native.error?.message &&
+              error.stack === native.error?.stack,
+          )
+        ) {
+          step.status = "SKIPPED";
+          step.error = undefined;
+        }
     const root: ExecutionStep = {
       id: test.id + ":" + result.retry + ":body",
       text:
@@ -169,12 +190,29 @@ export default class ApiPlaywrightReporter implements Reporter {
       const candidates = workerHooks.filter(
         (h) => h.scopeName === "Fixture " + name,
       );
-      if (candidates.length === 1)
+      if (candidates.length === 1) {
+        const skipNodes: ExecutionStep[] = [];
+        if (candidates[0].status === "SKIPPED")
+          for (
+            let ancestor: TestStep | undefined = st;
+            ancestor;
+            ancestor = ancestor.parent
+          ) {
+            const node = stepMap.get(ancestor);
+            if (
+              node &&
+              ancestor.error?.message === st.error?.message &&
+              ancestor.error?.stack === st.error?.stack
+            )
+              skipNodes.push(node);
+          }
         this.runOutcomes.set(candidates[0].id, {
-          status: "FAILED",
+          status: candidates[0].status === "SKIPPED" ? "SKIPPED" : "FAILED",
           error: safeError(st.error!, this.options),
           duration: st.duration,
+          skipNodes,
         });
+      }
     }
     for (const st of nativeSteps) {
       let parent: TestStep | undefined = st;
@@ -198,13 +236,17 @@ export default class ApiPlaywrightReporter implements Reporter {
           if (
             owner &&
             typeof value?.phase === "string" &&
-            /^(BDD_(BEFORE|AFTER)(_STEP)?|BEFORE_EACH|AFTER_EACH)$/.test(
+            /^(BDD_(BEFORE|AFTER)(_STEP)?|BEFORE_EACH|AFTER_EACH|PLAYWRIGHT_FIXTURE)$/.test(
               value.phase,
             )
           ) {
             owner.kind = "hook";
             owner.phase = value.phase;
-            if (value.status === "SKIPPED" && typeof value.owner === "string") {
+            if (
+              value.status === "SKIPPED" &&
+              (typeof value.owner === "string" ||
+                value.phase === "PLAYWRIGHT_FIXTURE")
+            ) {
               owner.status = "SKIPPED";
               owner.error = undefined;
               const native = [...stepMap].find(
@@ -245,17 +287,33 @@ export default class ApiPlaywrightReporter implements Reporter {
               : undefined);
           const value = body && JSON.parse(body.toString());
           const owner = ownerByName.get(att.name);
-          if (typeof value?.id === "string" && owner)
+          if (typeof value?.id === "string" && owner?.kind === "hook") {
+            const skipNodes = [owner];
+            const original = [...stepMap].find(
+              ([, step]) => step === owner,
+            )?.[0];
+            for (
+              let ancestor = original?.parent;
+              ancestor;
+              ancestor = ancestor.parent
+            ) {
+              const step = stepMap.get(ancestor);
+              if (
+                step &&
+                original?.error &&
+                ancestor.error &&
+                ancestor.error.message === original.error.message &&
+                ancestor.error.stack === original.error.stack
+              )
+                skipNodes.push(step);
+            }
             this.runOutcomes.set("run:" + value.id, {
-              status:
-                result.status === "skipped"
-                  ? "SKIPPED"
-                  : owner.error
-                    ? "FAILED"
-                    : owner.status,
+              status: owner.status,
               error: owner.error,
               duration: owner.duration,
+              skipNodes,
             });
+          }
         } catch {
           /* invalid scope marker cannot establish ownership */
         }
@@ -335,6 +393,15 @@ export default class ApiPlaywrightReporter implements Reporter {
       assertionRecords,
       this.options,
     );
+    if (
+      root.error &&
+      !root.calls.length &&
+      !root.assertions.length &&
+      !["interrupted", "timedOut"].includes(result.status)
+    ) {
+      root.text = "Test / attempt error (no public named-step association)";
+      root.phase = "TEST_ERROR";
+    }
     const steps = [
       ...stepMap.values(),
       ...(root.calls.length ||
@@ -576,6 +643,14 @@ export default class ApiPlaywrightReporter implements Reporter {
       );
       for (const hook of model.runHooks) {
         const native = this.runOutcomes.get(hook.id);
+        if (hook.status === "SKIPPED") {
+          for (const step of native?.skipNodes ?? []) {
+            step.status = "SKIPPED";
+            step.error = undefined;
+          }
+          hook.error = undefined;
+          continue;
+        }
         if (
           native &&
           (native.error ||

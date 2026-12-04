@@ -180,6 +180,25 @@ jobs:
           node tests/universal-browser.cjs "$RUNNER_TEMP/acceptance/report.html"
 
           node tests/hooks-browser.cjs "$RUNNER_TEMP/hooks/report.html"
+      - name: Retained independent macOS acceptance — seven scenarios, 20 calls, 24 assertions
+        if: matrix.os == 'macos-latest' && matrix.node == '24.11.1' && matrix.adapter.id == 'cucumber13-ts-cjs'
+        shell: bash
+        env:
+          REQUIRE_MACOS: "1"
+          VERIFY_RUNNER_ENVIRONMENT: ${{ runner.environment }}
+          VERIFY_RUNNER_OS: ${{ runner.os }}
+        run:
+          npm run verify:independent -- --tarball "$RUNNER_TEMP/package/"*.tgz
+          --work "$RUNNER_TEMP/retained-verification"
+          --acceptance "$RUNNER_TEMP/retained-acceptance"
+      - name: Upload retained macOS acceptance
+        if: matrix.os == 'macos-latest' && matrix.node == '24.11.1' && matrix.adapter.id == 'cucumber13-ts-cjs'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: macos-seven-scenario-acceptance
+          path: ${{ runner.temp }}/retained-acceptance/
+          if-no-files-found: error
+          retention-days: 14
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:

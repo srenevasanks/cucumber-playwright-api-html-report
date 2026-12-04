@@ -1,40 +1,25 @@
 # Changelog
 
+## 2.0.0 — General-availability candidate (unpublished)
+
+- Adds independent adapters for native Playwright Test and Playwright-BDD alongside Cucumber.js.
+- Captures actual API calls and supported assertions in scenario, step, suite, global and worker scopes, including custom fixtures and setup-returned cleanup.
+- Preserves original execution results, retries, existing reporters and client response identity. Hook skips and failures remain distinct; aborted callbacks retain honest completion status.
+- Provides reviewed automatic setup with backups, configuration validation, idempotence and protected rollback, without forced framework upgrades.
+- Generates one consolidated offline execution report, with native blob-shard consolidation and sanitized hook companions.
+- Expands independent tarball verification to nine exact framework/source/module combinations across Windows, Linux and macOS on two Node.js versions. Release acceptance requires the complete workflow for the reviewed commit.
+- Includes genuine diagnostic screenshots and a downloadable API report. The approved report layout and themes are preserved.
+
+### Migration
+
+Node.js 22.12+ within 22.x, or 24.x, is required. Earlier generated integrations must be rolled back with their original backups before setting up this version. Review the exact compatibility matrix and capture boundaries in the README. The package and CLI names remain `cucumber-playwright-api-html-report`.
+
 ## 1.0.1 — 2026-11-28
 
-- Documentation-only update: removed obsolete pre-publication and private-repository language from the public npm README.
-- Added a concise npm installation, automatic setup, rollback and one-consolidated-HTML-report quick start.
-- Updated release documentation to reflect the published package and separate first-publication verification.
-- No reporter runtime logic, capture, assertions, or HTML layout changes.
+Published documentation update for the Cucumber.js reporter. Reporter runtime behavior was unchanged.
 
-## 1.0.0 — 2026-11-28 (initial public npm release)
+## 1.0.0 — 2026-11-28
 
-- Completed real Windows, native Ubuntu WSL2 and GitHub-hosted macOS arm64 verification.
-- Added a private manual macos-latest workflow that builds/tests, packs and installs the actual npm tarball into the pristine independent fixture.
-- Verified 7/7 scenarios, 20 real calls, 24 real assertions, request/step ownership, redaction, native cURL clipboard and offline HTML.
-- Verified approval, backups, setup idempotence and byte-for-byte source rollback; intentional failure/retry/parallel checks run separately.
-- Preserved the approved report design and retained one final acceptance HTML as a private Actions artifact.
-- Published v1.0.0 as a public npm package after Windows, Linux and macOS verification.
+Initial published Cucumber.js + Playwright API reporter, with offline execution reporting, supported assertion evidence, automatic setup and rollback. Independent installation was verified on Windows, Linux and macOS.
 
-## 0.1.0 — local preview, 2026-11-21
-
-- Added a Cucumber 13.3 formatter plugin and Messages 34.2.1 normalizer.
-- Added feature/Rule/Background/outline, step/hook, retry and run-hook reporting.
-- Reused and extended the local API capture/privacy patterns without modifying the native Playwright reporter.
-- Added explicit assertion-to-response linkage, optional reviewed evidence and a Cucumber-first offline investigation UI.
-- Added real TypeScript Cucumber demonstrations, edge/security/parallel/browser/volume checks and clean-consumer tarball verification.
-- No publication, repository creation, pushes or deployment.
-
-## 0.1.0 local corrections — 2026-11-27
-
-- Added setup-managed Node/Playwright equality assertion evidence, real outcomes and identity-based response links across steps.
-- Preserved ordinary JSON/header/query values while protecting credential fields and sensitive assertion operands.
-- Removed positively identified package lifecycle hooks from the visible hierarchy/counts; genuine hook outcomes remain authoritative.
-- Added isolated baseline-first CommonJS/ESM passing/failing/retry/parallel/security verification. Approved report design unchanged.
-
-## 1.0.0 — API-specific identity migration
-
-- Renamed the existing GitHub repository and npm/CLI identity from `cucumber-playwright-html-report` to `cucumber-playwright-api-html-report`; history, branches and verification workflow remain intact.
-- Product: Cucumber Playwright API HTML Report. HTML title: Cucumber + Playwright API Report.
-- Updated generated setup imports, formatter/bootstrap/assertion references, adapters, metadata, examples and tests. Approval, idempotence and exact rollback are unchanged.
-- Updated only report branding and identity/storage keys; the approved layout, styles and investigation interactions are preserved. The rename preceded the initial npm publication.
+Earlier published registry versions remain unchanged; 2.0.0 is an unpublished candidate for the broader multi-framework product.

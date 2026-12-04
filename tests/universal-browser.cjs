@@ -67,6 +67,7 @@ const { pathToFileURL } = require("node:url");
     );
     await link.scrollIntoViewIfNeeded();
     await link.focus();
+    if (selected.failed) await screenshot("failed");
     const y = await page.evaluate(() => scrollY);
     await link.click();
     await page.locator("#details").waitFor({ state: "visible" });

@@ -1,7 +1,7 @@
 {
   "name": "cucumber-playwright-api-html-report",
-  "version": "1.0.1",
-  "description": "Standalone Cucumber.js and Playwright API automation HTML reporter",
+  "version": "2.0.0",
+  "description": "Offline API evidence reports for Cucumber.js, Playwright Test and Playwright-BDD",
   "type": "module",
   "license": "MIT",
   "engines": {
@@ -179,7 +179,10 @@
     "html-report",
     "automation",
     "typescript",
-    "javascript"
+    "javascript",
+    "playwright-test",
+    "playwright-bdd",
+    "api-reporter"
   ],
   "publishConfig": {
     "access": "public"

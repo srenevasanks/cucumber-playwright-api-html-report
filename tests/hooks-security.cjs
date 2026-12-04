@@ -287,6 +287,29 @@ const fs = require("node:fs"),
       "unavailable outcomes do not invent assertions",
     );
     assert.equal(warningsHook.captureWarnings.length, 2);
+    const { withFixtureInfoScope } = await load("execution-scope");
+    const fixtureFailure = new Error(
+      "Test is skipped: this is an ordinary user error",
+    );
+    const fixturePromise = Promise.reject(fixtureFailure);
+    const fixtureResult = withFixtureInfoScope(
+      { workerIndex: 31 },
+      () => Promise.resolve(),
+      () => fixturePromise,
+      { name: "unknown fixture control", phase: "WORKER_FIXTURE" },
+    );
+    assert.equal(
+      fixtureResult,
+      fixturePromise,
+      "fixture Promise identity retained",
+    );
+    await assert.rejects(fixtureResult, (e) => e === fixtureFailure);
+    assert.equal(
+      readHookScopes().find((h) => h.scopeName === "unknown fixture control")
+        .status,
+      "FAILED",
+      "a skip-looking message alone cannot reclassify a fixture failure",
+    );
     console.log(
       "Hook journal privacy, bounded omissions, malformed record isolation, true run scope, coordinate validation: PASSED",
     );
