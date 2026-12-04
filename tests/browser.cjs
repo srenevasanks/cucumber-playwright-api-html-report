@@ -93,7 +93,12 @@ async function main() {
     for (let i = 0; i < (await cards.count()); i++) {
       const card = cards.nth(i);
       await card.locator(".scenario-summary").click();
+      await card.locator(".scenario-content").waitFor({ state: "visible" });
       const select = card.getByLabel("Scenario attempt", { exact: true });
+      assert(
+        (await select.locator("option").count()) > 0,
+        "actual attempt options are rendered before ownership checks",
+      );
       for (let j = 0; j < (await select.locator("option").count()); j++) {
         if (await select.isVisible()) await select.selectOption({ index: j });
         await expandEvidence();
