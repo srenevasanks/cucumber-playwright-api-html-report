@@ -30,12 +30,13 @@ jobs:
       - run: npm test
       - run: npm run test:output
       - run: npm run test:mixed
-      - run: npm run test:browser
       - run: node tests/auto-capture.cjs
       - run: node tests/universal-security.cjs
       - run: node tests/hooks-security.cjs
       - run: node tests/resilience.cjs
       - run: node tests/volume.cjs
+      - name: Full offline browser suite using the generated execution and volume reports
+        run: npm run test:browser
       - run: node tests/universal-performance.cjs
       - name: Retained packed-package assertion and hook regressions
         shell: bash
