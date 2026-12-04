@@ -56,6 +56,6 @@ Only executed SDK/OS/Node/language/configuration tuples are verified. Opaque pre
 
 WorkerInfo lacks public skip annotations. The callback observer recognizes the exact fixture control signal exercised in supported SDKs, without importing private runner modules; unknown signals remain failures. Native skip containers additionally require public expected-skip state and a control error absent from actual result.errors, so real cleanup failures remain authoritative. See ARCHITECTURE.md.
 
-The README uses immutable links to genuine report assets. Public sample generation is manual and uploads review artifacts; it cannot push to main. The prepared npm workflow requires explicit manual publication confirmation, main, the protected publication environment, an unpublished version and a complete successful compatibility run on that exact commit. It has not been executed for this candidate.
+The README uses immutable links to genuine report assets. Public sample generation is manual and uploads review artifacts; it cannot push to main. The prepared npm workflow requires explicit manual publication confirmation, main, the named publication environment, an unpublished version and a complete successful compatibility run on that exact commit. The existing environment has no GitHub reviewer-protection rules; approval is enforced by the explicit manual workflow confirmation. Publication has not been executed for this candidate.
 
 Existing published versions remain unchanged. No main merge, release tag or npm publication is part of this verification.
