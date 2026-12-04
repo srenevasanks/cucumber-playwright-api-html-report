@@ -173,7 +173,7 @@ function route(method${ts ? ":string" : ""},endpoint${ts ? ":string" : ""}){cons
 const saved=new WeakMap${ts ? "<object,any>" : ""}();
 async function exchange(label${ts ? ":string" : ""},world${ts ? "?:object" : ""}){const c=await request.newContext({extraHTTPHeaders:{authorization:'Bearer hook-client-secret'}});try{const results=await Promise.all([c.get(route('GET','/'+label+'/a')),c.post(route('POST','/'+label+'/b'),{data:{password:'hook-body-secret'}})]);for(const r of results){strictEqual(r.status(),200);const data=await r.json();strictEqual(data.value,7);if(world&&r===results[0])saved.set(world,data)}${kind !== "cucumber" ? "strictEqual('project-policy-value','project-policy-value');" : ""}return results[0]}finally{await c.dispose()}}
 async function laterFailure(){const c=await request.newContext();try{const r=await c.get(route('GET','/later-failure'));const body=await r.json();strictEqual(body.value,999)}finally{await c.dispose()}}
-async function paths(){const c=await request.newContext();try{const r=await c.get(route('GET','/path-json'));const data=await r.json();strictEqual((JSONPath({path:'$.value',json:data})${ts ? " as unknown[]" : ""})[0],7);${kind !== "cucumber" ? "if(['soft','suitesoft'].includes(process.env.HOOK_MODE||'')){expect.soft(data.value).toBe(999);expect.soft(data.value).toBe(998);expect.soft(data.value).toBe(7)}" : ""}if(process.env.HOOK_MODE==='caught'){for(const expected of [999,998]){try{strictEqual(data.value,expected)}catch(error){strictEqual(Boolean(error),true)}}strictEqual(data.value,7)}const x=await c.get(route('GET','/xml'));const doc${ts ? ":any" : ""}=new DOMParser().parseFromString(await x.text(),'text/xml');strictEqual(select('string(/root/value)',doc),'7');strictEqual(select('string(/root/token)',doc),'hook-xml-secret')}finally{await c.dispose()}}
+async function paths(){const c=await request.newContext();try{const r=await c.get(route('GET','/path-json'));const data=await r.json();strictEqual((JSONPath({path:'$.value',json:data})${ts ? " as unknown[]" : ""})[0],7);${kind !== "cucumber" ? "if(['soft','suitesoft','softskipfail','suitesoftskipfail'].includes(process.env.HOOK_MODE||'')){expect.soft(data.value).toBe(999);expect.soft(data.value).toBe(998);expect.soft(data.value).toBe(7)}" : ""}if(process.env.HOOK_MODE==='caught'){for(const expected of [999,998]){try{strictEqual(data.value,expected)}catch(error){strictEqual(Boolean(error),true)}}strictEqual(data.value,7)}const x=await c.get(route('GET','/xml'));const doc${ts ? ":any" : ""}=new DOMParser().parseFromString(await x.text(),'text/xml');strictEqual(select('string(/root/value)',doc),'7');strictEqual(select('string(/root/token)',doc),'hook-xml-secret')}finally{await c.dispose()}}
 ${esm || ts ? "export {exchange,paths,laterFailure,saved};" : "exports.exchange=exchange;exports.paths=paths;exports.laterFailure=laterFailure;exports.saved=saved;"}
 `;
     write("clients/api." + ext, client);
@@ -209,9 +209,9 @@ ${esm || ts ? "export {exchange,paths,laterFailure,saved};" : "exports.exchange=
             imp("{ exchange,paths,laterFailure }", "../clients/api." + ext) +
             imp("{ strictEqual }", "node:assert") +
             `
-test.beforeAll(async()=>{await exchange('before-all');if(process.env.HOOK_MODE==='suitefail')strictEqual(7,999);if(process.env.HOOK_MODE==='suitesoft')await paths();if(['suiteskip','suiteafterfail','suitehookskip'].includes(process.env.HOOK_MODE||''))test.skip();if(process.env.HOOK_MODE==='suitetimeout'){test.setTimeout(500);await new Promise(()=>{})}});
+test.beforeAll(async()=>{await exchange('before-all');if(process.env.HOOK_MODE==='suitefail')strictEqual(7,999);if(['suitesoft','suitesoftskipfail'].includes(process.env.HOOK_MODE||''))await paths();if(process.env.HOOK_MODE==='suitesoftskipfail')test.skip();if(process.env.HOOK_MODE==='suitefinallyfail'){try{test.skip()}finally{strictEqual(7,999)}}if(['suiteskip','suiteafterfail','suitehookskip'].includes(process.env.HOOK_MODE||''))test.skip();if(process.env.HOOK_MODE==='suitetimeout'){test.setTimeout(500);await new Promise(()=>{})}});
 test.afterAll(async()=>{await exchange('after-all');if(process.env.HOOK_MODE==='suiteafterfail')strictEqual(7,999);if(process.env.HOOK_MODE==='suitehookskip')test.skip()});
-test.beforeEach(async({},info)=>{await exchange('before-each');if(process.env.HOOK_MODE==='retry')strictEqual(info.retry,2);if(process.env.HOOK_MODE==='failed')strictEqual(7,999);if(['skipped','hookskips'].includes(process.env.HOOK_MODE||''))test.skip();if(process.env.HOOK_MODE==='timeout'){test.setTimeout(150);await new Promise(()=>{})}});
+test.beforeEach(async({},info)=>{await exchange('before-each');if(process.env.HOOK_MODE==='retry')strictEqual(info.retry,2);if(process.env.HOOK_MODE==='failed')strictEqual(7,999);if(['skipped','hookskips'].includes(process.env.HOOK_MODE||''))test.skip();if(process.env.HOOK_MODE==='skipfinallyfail'){try{test.skip()}finally{strictEqual(7,999)}}if(process.env.HOOK_MODE==='softskipfail'){await paths();test.skip()}if(process.env.HOOK_MODE==='timeout'){test.setTimeout(150);await new Promise(()=>{})}});
 test.afterEach(async()=>{await exchange('after-each');if(process.env.HOOK_MODE==='afterfail')strictEqual(7,999);if(process.env.HOOK_MODE==='hookskips')test.skip()});
 for(const name of ['first scenario','second scenario'])test(name,async({local})=>{strictEqual(local,'local');await test.step('first successful step',async()=>{await exchange('step-first');await paths();if(process.env.HOOK_MODE==='interrupted'){await exchange('interrupt-ready');await new Promise(()=>{})}});await test.step('later assertion-only step',async()=>{strictEqual(7,7);if(process.env.HOOK_MODE==='latefail'){await laterFailure()}})});
 `,
@@ -240,7 +240,7 @@ const {Given,Then,Before,After,BeforeAll,AfterAll,BeforeStep:setupStep,AfterStep
 ${!bdd.startsWith("8.") ? "setupWorker({timeout:process.env.HOOK_MODE==='bddworkertimeout'?500:30000},async({})=>{await exchange('bdd-worker-before');if(process.env.HOOK_MODE==='bddworkerfail')strictEqual(7,999);if(process.env.HOOK_MODE==='bddworkerskip')test.skip();if(process.env.HOOK_MODE==='bddworkertimeout')await new Promise(()=>{})});cleanupWorker(async({})=>{await exchange('bdd-worker-after')});" : ""}
 setupStep({timeout:process.env.HOOK_MODE==='steptimeout'?150:5000},async({})=>{await exchange('bdd-before-step');if(process.env.HOOK_MODE==='stepfail')strictEqual(7,999);if(process.env.HOOK_MODE==='stepskip')test.skip();if(process.env.HOOK_MODE==='steptimeout')await new Promise(()=>{})});AfterStep({name:'Verification after-step'},async({})=>{await exchange('bdd-after-step');if(process.env.HOOK_MODE==='stepafterfail')strictEqual(7,999)});
 BeforeAll(async({})=>{await exchange('bdd-before-all');if(process.env.HOOK_MODE==='suitefail')strictEqual(7,999)});AfterAll(async({})=>{await exchange('bdd-after-all')});
-Before(async({$testInfo})=>{await exchange('bdd-before');if(process.env.HOOK_MODE==='retry')strictEqual($testInfo.retry,2);if(process.env.HOOK_MODE==='failed')strictEqual(7,999);if(process.env.HOOK_MODE==='skipped')test.skip();if(process.env.HOOK_MODE==='timeout'){$testInfo.setTimeout(150);await new Promise(()=>{})}});
+Before(async({$testInfo})=>{await exchange('bdd-before');if(process.env.HOOK_MODE==='retry')strictEqual($testInfo.retry,2);if(process.env.HOOK_MODE==='failed')strictEqual(7,999);if(process.env.HOOK_MODE==='skipped')test.skip();if(process.env.HOOK_MODE==='skipfinallyfail'){try{test.skip()}finally{strictEqual(7,999)}}if(process.env.HOOK_MODE==='softskipfail'){await paths();test.skip()}if(process.env.HOOK_MODE==='timeout'){$testInfo.setTimeout(150);await new Promise(()=>{})}});
 After(async({})=>{await exchange('bdd-after');if(process.env.HOOK_MODE==='afterfail')strictEqual(7,999)});Given('a real API exchange',async({local})=>{strictEqual(local,'local');await exchange('bdd-step');await paths()});Then('an assertion-only step',async({})=>{strictEqual(7,7);if(process.env.HOOK_MODE==='latefail'){await laterFailure()}});
 `,
         );
@@ -392,6 +392,10 @@ BeforeStep(async function(){await exchange('cucumber-before-step',this)});AfterS
                       "stepskip",
                       "suiteskip",
                       "suiteafterfail",
+                      "skipfinallyfail",
+                      "suitefinallyfail",
+                      "softskipfail",
+                      "suitesoftskipfail",
                       "workerskip",
                       "fixtureskip",
                       "fixtureafterskip",
@@ -483,10 +487,14 @@ BeforeStep(async function(){await exchange('cucumber-before-step',this)});AfterS
             "workerskip",
             "fixtureskip",
             "fixtureafterskip",
+            "skipfinallyfail",
+            "softskipfail",
             ...(kind === "playwright"
               ? [
                   "suiteskip",
                   "suiteafterfail",
+                  "suitefinallyfail",
+                  "suitesoftskipfail",
                   "suitehookskip",
                   "hookskips",
                   "suitesoft",
@@ -1045,6 +1053,52 @@ BeforeStep(async function(){await exchange('cucumber-before-step',this)});AfterS
           hooks.every((h) => h.status === "SKIPPED" && !h.error),
           "both actual suite skip controls remain skipped",
         );
+      }
+      if (
+        [
+          "skipfinallyfail",
+          "suitefinallyfail",
+          "softskipfail",
+          "suitesoftskipfail",
+        ].includes(mode)
+      ) {
+        const hooks = ["suitefinallyfail", "suitesoftskipfail"].includes(mode)
+          ? data.runHooks.filter((h) => h.phase === "BEFORE_ALL")
+          : data.scenarios
+              .flatMap((s) => s.attempts.flatMap((a) => a.steps))
+              .filter((st) => ["BEFORE_EACH", "BDD_BEFORE"].includes(st.phase));
+        assert(hooks.length > 0);
+        assert(
+          hooks.every((h) => h.status === "FAILED" && h.error),
+          "a real finally assertion failure cannot be hidden by an earlier skip request",
+        );
+        assert(
+          hooks.every((h) =>
+            h.assertions.some(
+              (a) => !a.passed && a.actual === 7 && a.expected === 999,
+            ),
+          ),
+          "genuine finally failure evidence is retained in the hook",
+        );
+        if (["softskipfail", "suitesoftskipfail"].includes(mode))
+          for (const hook of hooks) {
+            const failures = hook.assertions.filter(
+              (a) => !a.passed && [999, 998].includes(a.expected),
+            );
+            assert.equal(failures.length, 2);
+            assert(
+              failures.every(
+                (a) =>
+                  a.actual === 7 &&
+                  hook.calls.some(
+                    (c) =>
+                      c.id === a.callId &&
+                      new URL(c.url).pathname === "/path-json",
+                  ),
+              ),
+              "real soft failures stay linked to the exact response before the skip",
+            );
+          }
       }
       if (mode === "suitesoft") {
         const hooks = data.runHooks.filter((h) => h.phase === "BEFORE_ALL");

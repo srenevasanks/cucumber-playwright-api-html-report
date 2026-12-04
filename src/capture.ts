@@ -64,6 +64,8 @@ export interface AssertionEvidence {
   expected: unknown;
   actual: unknown;
   passed: boolean;
+  /** The public runner error count increased during this synchronous matcher. */
+  nativeFailure?: boolean;
 }
 export interface EvidenceSink {
   scopeId?: string;
@@ -530,6 +532,7 @@ export class EvidenceRecorder {
       subject: string;
       expected: unknown;
       actual: unknown;
+      nativeFailure?: boolean;
     },
     passed: boolean,
   ): void {
@@ -545,6 +548,8 @@ export class EvidenceRecorder {
       expected: this.assertionValue(details.expected, details.subject),
       actual: this.assertionValue(details.actual, details.subject),
       passed,
+      nativeFailure:
+        !passed && details.nativeFailure === true ? true : undefined,
     } satisfies AssertionEvidence);
   }
   /** Explicit assertion-to-response association, only when the caller supplies that response. */

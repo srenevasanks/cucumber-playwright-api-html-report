@@ -79,7 +79,7 @@ Each consumer is executed before installation, then with the actual tarball, and
 
 Automatic setup supports recognized source imports and callback structures, including source-visible custom API clients. Opaque precompiled clients, dynamic imports, unsupported callback syntax and arbitrary assertion libraries are not automatically instrumented. Unsafe configurations are refused before changes.
 
-Hooks include native suite/test hooks and fixtures, configured global setup/teardown and returned cleanup, Cucumber lifecycle/step hooks, and BDD scenario/step hooks. BDD 9 additionally exposes worker hooks. Callback completion can remain **Unknown** when the runner aborts it; the native owning failure remains visible. Unsupported matcher operands, including asynchronous soft/poll assertions, are explicitly unavailable rather than invented.
+Hooks include native suite/test hooks and fixtures, configured global setup/teardown and returned cleanup, Cucumber lifecycle/step hooks, and BDD scenario/step hooks. BDD 9 additionally exposes worker hooks. A genuine failure in a callback remains failed when that callback also requests a skip, including a failure in `finally` or a synchronous soft assertion. Callback completion can remain **Unknown** when the runner aborts it; the native owning failure remains visible. Unsupported matcher operands, including asynchronous soft/poll assertions, are explicitly unavailable rather than invented.
 
 Cucumber distributed-stream merging, UI/watch mode, repeated in-process runner sessions and abrupt process termination are not verified. Graceful SIGINT checks run on Unix; Windows forced termination is not claimed as graceful shutdown.
 

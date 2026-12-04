@@ -104,6 +104,8 @@ export function normalizeEvidence(
           ? cleanText(value.callId, options)
           : undefined,
       passed: value.passed,
+      nativeFailure:
+        !value.passed && value.nativeFailure === true ? true : undefined,
       description: cleanText(String(value.description ?? "Assertion"), options),
       subject: cleanText(String(value.subject ?? "unspecified"), options),
       expected: structured(

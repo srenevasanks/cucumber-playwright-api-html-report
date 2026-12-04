@@ -187,18 +187,28 @@ export function withHookScope<T>(
       } catch {
         /* An unavailable control marker cannot replace the original result. */
       }
-      payload.status = controlSkip
-        ? "SKIPPED"
-        : failed || error
-          ? "FAILED"
-          : "PASSED";
+      const nativeFailure = payload.records.some(
+        (record: any) =>
+          record.kind === "assertion" &&
+          record.passed === false &&
+          record.nativeFailure === true,
+      );
+      payload.status = nativeFailure
+        ? "FAILED"
+        : controlSkip
+          ? "SKIPPED"
+          : failed || error
+            ? "FAILED"
+            : "PASSED";
       if (
         meta.ownerAttemptId &&
         typeof result === "string" &&
         ["skipped", "pending"].includes(result)
       )
         payload.controlResult = result;
-      if (!controlSkip && (failed || error))
+      if (nativeFailure)
+        payload.error = "Native soft assertion failure in this callback scope.";
+      else if (!controlSkip && (failed || error))
         payload.error = safeError(error, options);
       persist();
     },

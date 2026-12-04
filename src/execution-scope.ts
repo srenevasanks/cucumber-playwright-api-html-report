@@ -107,7 +107,7 @@ export function withTestInfoScope<T>(
           ? () => (info as any).errors.length
           : undefined,
         (error) =>
-          skipped() || (meta.phase === "BDD_WORKER_HOOK" && fixtureSkip(error)),
+          fixtureSkip(error) && (skipped() || meta.phase === "BDD_WORKER_HOOK"),
       ),
     );
   }
@@ -158,8 +158,8 @@ export function withTestInfoScope<T>(
             attach(marker, { phase: meta.phase });
           }
           if (!marker) return operation();
-          const finished = () => {
-            if (marker && skipped?.())
+          const finished = (error?: unknown) => {
+            if (marker && fixtureSkip(error) && skipped?.())
               attach(marker + ":skip", {
                 owner: marker,
                 phase: meta?.phase,
@@ -169,11 +169,11 @@ export function withTestInfoScope<T>(
           try {
             const value = operation();
             if (value && typeof (value as any).then === "function")
-              void Promise.resolve(value).then(finished, finished);
+              void Promise.resolve(value).then(() => finished(), finished);
             else finished();
             return value;
           } catch (error) {
-            finished();
+            finished(error);
             throw error;
           }
         },

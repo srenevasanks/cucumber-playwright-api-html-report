@@ -93,10 +93,10 @@ export function assertion<R, A, E, T>(
   }
   const finish = (actual: Awaited<A>) => {
     const wanted = expected();
-    const record = (passed: boolean) =>
+    const record = (passed: boolean, nativeFailure = false) =>
       active?.recordAssertion(
         response,
-        { description, subject, actual, expected: wanted },
+        { description, subject, actual, expected: wanted, nativeFailure },
         passed,
       );
     const before = soft ? active?.assertionErrorCount() : undefined;
@@ -109,7 +109,7 @@ export function assertion<R, A, E, T>(
         }
         const after = active?.assertionErrorCount();
         if (before !== undefined && after !== undefined && after >= before)
-          record(after === before);
+          record(after === before, after > before);
         else active?.unavailable("soft-assertion-outcome-unavailable");
         return result;
       }
@@ -127,8 +127,13 @@ export function assertion<R, A, E, T>(
       record(true);
       return result;
     } catch (error) {
-      if (!soft || before !== undefined) record(false);
-      else active?.unavailable("soft-assertion-outcome-unavailable");
+      if (!soft || before !== undefined) {
+        const after = soft ? active?.assertionErrorCount() : undefined;
+        record(
+          false,
+          soft && before !== undefined && after !== undefined && after > before,
+        );
+      } else active?.unavailable("soft-assertion-outcome-unavailable");
       throw error;
     }
   };

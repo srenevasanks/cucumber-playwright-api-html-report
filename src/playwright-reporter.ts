@@ -5,6 +5,7 @@ import type {
   TestCase,
   TestResult,
   TestStep,
+  TestError,
   FullResult,
 } from "@playwright/test/reporter";
 import path from "node:path";
@@ -72,6 +73,7 @@ export default class ApiPlaywrightReporter implements Reporter {
       error?: string;
       duration: number | null;
       skipNodes?: ExecutionStep[];
+      unhandledFailure?: boolean;
     }
   >();
   constructor(private options: ReportOptions = {}) {}
@@ -95,6 +97,19 @@ export default class ApiPlaywrightReporter implements Reporter {
       }
     };
     visit(result.steps);
+    // Match the native step's own public error. Reusing a caught error in a
+    // later step must not change an earlier completed callback's outcome.
+    const errorKey = (error: TestError) =>
+      createHash("sha256")
+        .update(JSON.stringify([error.message, error.stack, error.value]))
+        .digest("hex");
+    const errorKeys = new Set(result.errors.map(errorKey));
+    const failures = new Map<TestStep, TestError>();
+    for (const st of [...nativeSteps].reverse()) {
+      const error =
+        st.error && errorKeys.has(errorKey(st.error)) ? st.error : undefined;
+      if (error) failures.set(st, error);
+    }
     const meaningful = nativeSteps.filter(
       (st) =>
         ["test.step", "hook", "fixture"].includes(st.category) &&
@@ -135,6 +150,7 @@ export default class ApiPlaywrightReporter implements Reporter {
       for (const [native, step] of stepMap)
         if (
           step.kind === "hook" &&
+          !failures.has(native) &&
           /^Error: Test is skipped:/.test(native.error?.message ?? "") &&
           !result.errors.some(
             (error) =>
@@ -206,12 +222,18 @@ export default class ApiPlaywrightReporter implements Reporter {
             )
               skipNodes.push(node);
           }
-        this.runOutcomes.set(candidates[0].id, {
-          status: candidates[0].status === "SKIPPED" ? "SKIPPED" : "FAILED",
-          error: safeError(st.error!, this.options),
-          duration: st.duration,
-          skipNodes,
-        });
+        if (!this.runOutcomes.get(candidates[0].id)?.unhandledFailure)
+          this.runOutcomes.set(candidates[0].id, {
+            status: failures.has(st)
+              ? "FAILED"
+              : candidates[0].status === "SKIPPED"
+                ? "SKIPPED"
+                : "FAILED",
+            error: safeError(failures.get(st) ?? st.error!, this.options),
+            duration: st.duration,
+            skipNodes,
+            unhandledFailure: failures.has(st),
+          });
       }
     }
     for (const st of nativeSteps) {
@@ -242,16 +264,16 @@ export default class ApiPlaywrightReporter implements Reporter {
           ) {
             owner.kind = "hook";
             owner.phase = value.phase;
+            const native = [...stepMap].find(([, step]) => step === owner)?.[0];
             if (
               value.status === "SKIPPED" &&
+              native &&
+              !failures.has(native) &&
               (typeof value.owner === "string" ||
                 value.phase === "PLAYWRIGHT_FIXTURE")
             ) {
               owner.status = "SKIPPED";
               owner.error = undefined;
-              const native = [...stepMap].find(
-                ([, step]) => step === owner,
-              )?.[0];
               for (
                 let ancestor = native?.parent;
                 ancestor;
@@ -312,6 +334,7 @@ export default class ApiPlaywrightReporter implements Reporter {
               error: owner.error,
               duration: owner.duration,
               skipNodes,
+              unhandledFailure: original ? failures.has(original) : false,
             });
           }
         } catch {
@@ -393,6 +416,18 @@ export default class ApiPlaywrightReporter implements Reporter {
       assertionRecords,
       this.options,
     );
+    for (const [native, step] of stepMap)
+      if (step.assertions.some((a) => a.nativeFailure === true)) {
+        step.status = "FAILED";
+        step.error = "Native soft assertion failure in this execution scope.";
+        for (let parent = native.parent; parent; parent = parent.parent) {
+          const ancestor = stepMap.get(parent);
+          if (ancestor && parent.error) {
+            ancestor.status = "FAILED";
+            ancestor.error = step.error;
+          }
+        }
+      }
     if (
       root.error &&
       !root.calls.length &&
@@ -643,7 +678,18 @@ export default class ApiPlaywrightReporter implements Reporter {
       );
       for (const hook of model.runHooks) {
         const native = this.runOutcomes.get(hook.id);
-        if (hook.status === "SKIPPED") {
+        if (hook.assertions.some((a) => a.nativeFailure === true)) {
+          hook.status = "FAILED";
+          hook.error = native?.unhandledFailure
+            ? native.error
+            : "Native soft assertion failure in this callback scope.";
+          for (const step of native?.skipNodes ?? []) {
+            step.status = "FAILED";
+            step.error = hook.error;
+          }
+          continue;
+        }
+        if (hook.status === "SKIPPED" && !native?.unhandledFailure) {
           for (const step of native?.skipNodes ?? []) {
             step.status = "SKIPPED";
             step.error = undefined;
@@ -653,7 +699,8 @@ export default class ApiPlaywrightReporter implements Reporter {
         }
         if (
           native &&
-          (native.error ||
+          (native.unhandledFailure ||
+            native.error ||
             hook.status === "UNKNOWN" ||
             (hook.status === "FAILED" && native.status === "SKIPPED"))
         ) {
