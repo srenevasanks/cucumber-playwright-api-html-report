@@ -297,6 +297,7 @@ async function browserCheck(report, m, installed) {
             "Query parameters",
             "Headers",
             "Body",
+            ...(c.request.body.value !== undefined ? ["Raw content"] : []),
           ],
         );
         await page.locator("#copyCurl").click();
