@@ -1,71 +1,62 @@
 # Playwright API HTML Report
 
-One **self-contained HTML report** for API automation using Cucumber.js,
-Playwright Test, or Playwright-BDD. Investigate an entire test execution
-without switching between reports, logs, and individual API requests.
+**One consolidated HTML report for Playwright API test automation.**
 
-**One execution. One HTML report. Complete available API evidence.**
-
-[View sample report](https://raw.githubusercontent.com/srenevasanks/cucumber-playwright-api-html-report/6c5681ff04434c4769228f1108fb8206a79bfd5f/docs/sample-report.html) ·
-[Verified compatibility](https://github.com/srenevasanks/cucumber-playwright-api-html-report/blob/main/docs/development/VERIFICATION.md)
+Explore features, scenarios, steps, hooks, API requests, responses, assertions,
+failures, and retries in a single offline report. Built for Cucumber.js,
+Playwright Test, and Playwright-BDD.
 
 ## Report screenshots
 
-**Dashboard — execution summary, API statistics, and timeline**
+**Dashboard** — Execution summary, API statistics, and timeline.
 
-![Execution dashboard](https://raw.githubusercontent.com/srenevasanks/cucumber-playwright-api-html-report/6c5681ff04434c4769228f1108fb8206a79bfd5f/docs/images/dashboard.png)
+![API report dashboard](https://raw.githubusercontent.com/srenevasanks/cucumber-playwright-api-html-report/main/docs/images/dashboard.png)
 
-**Failures — find failed scenarios, steps, hooks, and assertions**
+**Failure investigation** — Failed scenarios, steps, and assertions.
 
-![Failure investigation](https://raw.githubusercontent.com/srenevasanks/cucumber-playwright-api-html-report/6c5681ff04434c4769228f1108fb8206a79bfd5f/docs/images/failed.png)
+![Failed test investigation](https://raw.githubusercontent.com/srenevasanks/cucumber-playwright-api-html-report/main/docs/images/failed.png)
 
-**API details — inspect the request, response, and linked assertions**
+**Request, response, and assertions** — Investigate captured API evidence.
 
-![Request, response, and assertion details](https://raw.githubusercontent.com/srenevasanks/cucumber-playwright-api-html-report/6c5681ff04434c4769228f1108fb8206a79bfd5f/docs/images/request-details.png)
+![Request and assertion details](https://raw.githubusercontent.com/srenevasanks/cucumber-playwright-api-html-report/main/docs/images/request-details.png)
 
-[Download the sample HTML report](https://raw.githubusercontent.com/srenevasanks/cucumber-playwright-api-html-report/6c5681ff04434c4769228f1108fb8206a79bfd5f/docs/sample-report.html)
-and open it directly in your browser. It uses demonstration data and works
-offline.
+## Key features
 
-## What you can investigate
+- **One HTML report per execution** with searchable Dashboard, Features,
+  Scenarios, and Failed views.
+- **API evidence:** HTTP methods, URLs, headers, bodies, status codes,
+  response times, and available correlation details.
+- **Execution details:** Multiple API calls per step, assertions, hooks,
+  custom fixtures, parallel tests, and every retry attempt.
+- **Investigation tools:** Request / Response / Assertions viewer, Copy as
+  cURL, execution timeline, endpoint statistics, and retry comparison.
+- **Response formats:** JSON, XML, HTML, plain text, CSV, and supported
+  binary payload previews or downloads.
+- **Offline viewing:** Self-contained HTML; existing project reporters remain
+  available.
 
-- **Dashboard:** Scenario and assertion results, HTTP statuses, response
-  times, execution timeline, and slow requests.
-- **Features and Scenarios:** Every executed step and hook, multiple API
-  calls, actual results, and execution order.
-- **Failed:** Failed scenarios and attempts, failed assertions, and
-  relevant request/response evidence.
-- **Request / Response / Assertions:** HTTP method, URL, headers, body,
-  status, duration, assertion values, and Copy as cURL.
-- **Retries:** Keep every attempt and compare request, response, and
-  assertion differences.
-- **Response formats:** JSON, XML, HTML, text, CSV, and supported binary
-  files, with appropriate viewing or download controls.
-- **Hooks and parallel tests:** View available test, worker, and global
-  evidence under the correct execution scope.
+## Installation
 
-The report distinguishes an expected HTTP 4xx/5xx response from a failed
-test or assertion. It never fabricates unavailable evidence.
-
-### Previous page / Next page
-
-The **Features**, **Scenarios**, and **Failed** views show up to 100 matching
-records per page. Use **Next page** and **Previous page** to navigate.
-Search and filters work across all matching records and return you to page
-one. Pagination does not create extra HTML reports.
-
-## Install and run
-
-In an existing **compatible** Playwright API automation project:
+In an existing compatible API automation project:
 
 ```bash
 npm install --save-dev cucumber-playwright-api-html-report@2.0.0
+```
+
+## Quick setup
+
+```bash
 npx cucumber-playwright-api-html-report setup --dry-run
 npx cucumber-playwright-api-html-report setup
 ```
 
-Review and approve the proposed setup changes. Then run your **existing
-test command**. For example:
+Review and approve the proposed integration changes. Setup preserves your
+existing test runner and reporters; no manual logging is required inside
+individual test steps.
+
+## Run your existing tests
+
+Use your project's existing command. For example:
 
 ```bash
 # Cucumber.js
@@ -74,32 +65,30 @@ npx cucumber-js
 # Playwright Test
 npx playwright test
 
-# Playwright-BDD (generate specifications first)
+# Playwright-BDD
 npx bddgen
 npx playwright test
 ```
 
-Open the resulting HTML file in `reports/`. The reporter produces one
-consolidated current HTML file per execution, including hooks and retries.
-Existing reporters remain configured.
+Open the generated report in `reports/`. To undo the approved setup changes,
+run `npx cucumber-playwright-api-html-report rollback`.
 
-To reverse the setup changes:
+## Sample HTML report
 
-```bash
-npx cucumber-playwright-api-html-report rollback
-```
+**[Download the sample report](https://raw.githubusercontent.com/srenevasanks/cucumber-playwright-api-html-report/main/docs/sample-report.html)**
 
-## Compatibility and capture settings
+Open the downloaded HTML in your browser to explore actual demonstration
+requests, responses, assertions, failures, and retries.
 
-Supports **verified combinations** of Cucumber.js, Playwright Test,
-Playwright-BDD, JavaScript/TypeScript, and CommonJS/ESM on Windows, Linux,
-and macOS. Compatibility is not guaranteed for every version or custom
-framework architecture.
+## Compatibility
 
-See the [tested compatibility matrix](https://github.com/srenevasanks/cucumber-playwright-api-html-report/blob/main/docs/development/VERIFICATION.md)
-and [capture settings, limits, and privacy options](https://github.com/srenevasanks/cucumber-playwright-api-html-report/blob/main/docs/capture.md).
-Unsupported configurations are reported instead of silently modifying
-your framework.
+Supports **verified versions and configurations** of Cucumber.js,
+Playwright Test, and Playwright-BDD with JavaScript or TypeScript on Windows,
+Linux, and macOS. Not every framework version or custom client structure
+is supported automatically.
+
+See [tested compatibility](https://github.com/srenevasanks/cucumber-playwright-api-html-report/blob/main/docs/development/VERIFICATION.md)
+and [capture options](https://github.com/srenevasanks/cucumber-playwright-api-html-report/blob/main/docs/capture.md).
 
 ## License
 
