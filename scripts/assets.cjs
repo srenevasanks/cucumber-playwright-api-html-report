@@ -11,7 +11,9 @@ fs.writeFileSync(
           .readFileSync("dist/curl.js", "utf8")
           .replaceAll("export function", "function") +
         "\n" +
-        fs.readFileSync("src/view.js", "utf8"),
+        fs.readFileSync("src/view.js", "utf8") +
+        "\n" +
+        fs.readFileSync("src/forensics-view.js", "utf8"),
     ),
 );
 

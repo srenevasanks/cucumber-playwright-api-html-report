@@ -11,7 +11,13 @@
 - Expands independent tarball verification to nine exact framework/source/module combinations across Windows, Linux and macOS on two Node.js versions. Release acceptance requires the complete workflow for the reviewed commit.
 - Includes genuine diagnostic screenshots and a downloadable API report. The approved report layout and themes are preserved.
 
+- Adds chronological investigation, first recorded failure evidence, endpoint statistics and request/response/assertion retry comparisons.
+- Captures complete text formats within configurable budgets, raw sanitized content, duplicate response headers, binary byte downloads and multipart fields/files.
+- Preserves public native assertion/SDK substeps and provides POSIX/PowerShell cURL with safe literal request bodies.
+
 ### Migration
+
+Text/binary API body capture is now automatic. Use the body flags to retain an omission-only policy where required. Capture limits and privacy transformations are explicit. Setup must be regenerated through rollback/setup when moving from an earlier candidate integration.
 
 Node.js 22.12+ within 22.x, or 24.x, is required. Earlier generated integrations must be rolled back with their original backups before setting up this version. Review the exact compatibility matrix and capture boundaries in the README. The package and CLI names remain `cucumber-playwright-api-html-report`.
 

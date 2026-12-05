@@ -100,7 +100,8 @@
     "README.md",
     "CHANGELOG.md",
     "LICENSE",
-    "SECURITY.md"
+    "SECURITY.md",
+    "docs/capture.md"
   ],
   "peerDependencies": {
     "@cucumber/cucumber": ">=12.2.0 <14",

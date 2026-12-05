@@ -16,39 +16,52 @@ export async function readXml<
   const active = automaticRecorder();
   if (value && typeof value === "object" && active?.idFor(response)) {
     origins.set(value, { response, path: "" });
-    let remaining = 2000;
+
     const visit = (node: any, depth: number) => {
-      if (!node || depth > 12 || remaining-- <= 0) return;
+      if (!node || depth > active.observationDepth) return;
       if (
         typeof node.nodeName === "string" &&
         typeof node.textContent === "string"
       )
         active.observeSensitive(node.textContent, node.nodeName);
-      for (const attr of Array.from(node.attributes ?? []).slice(
-        0,
-        100,
-      ) as any[])
+      for (const attr of Array.from(node.attributes ?? []) as any[])
         active.observeSensitive(attr.value, attr.name);
-      for (const child of Array.from(node.childNodes ?? []).slice(0, 100))
+      for (const child of Array.from(node.childNodes ?? []))
         visit(child, depth + 1);
     };
     visit(value, 0);
   }
   return value;
 }
-/** Keep the real parsed object and response identity; no proxies or payload mutation. */
+/** Keep actual parsed objects/byte buffers and response identity; never match payload equality. */
+export function readBody<T extends { body(): any }>(
+  response: T,
+): ReturnType<T["body"]> {
+  const result = response.body(),
+    active = automaticRecorder();
+  if (!active?.idFor(response as unknown as APIResponse)) return result;
+  return result.then((value: unknown) => {
+    if (value && typeof value === "object")
+      origins.set(value, {
+        response: response as unknown as APIResponse,
+        path: "$bytes",
+      });
+    return value;
+  });
+}
 export function readJson<T extends { json(): any }>(
   response: T,
 ): ReturnType<T["json"]> {
-  const result = response.json();
-  const active = automaticRecorder();
+  const result = response.json(),
+    active = automaticRecorder();
   if (!active?.idFor(response as unknown as APIResponse)) return result;
   return result.then((value: unknown) => {
     active.observeSensitive(value);
     const visit = (node: unknown, path: string, depth: number) => {
-      if (!node || typeof node !== "object" || depth > 12) return;
+      if (!node || typeof node !== "object" || depth > active.observationDepth)
+        return;
       origins.set(node, { response: response as unknown as APIResponse, path });
-      for (const [key, child] of Object.entries(node).slice(0, 100))
+      for (const [key, child] of Object.entries(node))
         visit(
           child,
           path + (Array.isArray(node) ? "[" + key + "]" : "." + key),

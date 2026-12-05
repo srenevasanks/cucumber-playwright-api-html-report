@@ -244,9 +244,15 @@ export function transformAssertions(file: string, text: string): string {
       if (
         ts.isCallExpression(n) &&
         ts.isPropertyAccessExpression(n.expression) &&
-        ["json", "status", "headers", "ok", "statusText"].includes(
-          n.expression.name.text,
-        ) &&
+        [
+          "json",
+          "text",
+          "body",
+          "status",
+          "headers",
+          "ok",
+          "statusText",
+        ].includes(n.expression.name.text) &&
         n.arguments.length === 0
       ) {
         found ??= n;
@@ -463,14 +469,17 @@ export function transformAssertions(file: string, text: string): string {
       }
       if (
         ts.isPropertyAccessExpression(n.expression) &&
-        n.expression.name.text === "json" &&
+        ["json", "body"].includes(n.expression.name.text) &&
         !n.arguments.length
       ) {
         edits.push({
           start: n.getStart(sf),
           end: n.end,
           value:
-            alias + ".readJson(" + n.expression.expression.getText(sf) + ")",
+            alias +
+            (n.expression.name.text === "body" ? ".readBody(" : ".readJson(") +
+            n.expression.expression.getText(sf) +
+            ")",
         });
         return;
       }

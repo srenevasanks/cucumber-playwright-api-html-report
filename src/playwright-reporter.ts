@@ -8,6 +8,7 @@ import type {
   TestError,
   FullResult,
 } from "@playwright/test/reporter";
+import { exchangeLimit, evidenceLimit, safeURL } from "./safety.js";
 import path from "node:path";
 import fs from "node:fs";
 import { createHash } from "node:crypto";
@@ -66,6 +67,7 @@ export default class ApiPlaywrightReporter implements Reporter {
   private errors: string[] = [];
   private omitted = 0;
   private lateFinalizer?: () => void;
+  private publicScopeSteps = new Map<string, ExecutionStep[]>();
   private runOutcomes = new Map<
     string,
     {
@@ -135,6 +137,8 @@ export default class ApiPlaywrightReporter implements Reporter {
         sourceLine: st.location?.line,
         status: st.error ? "FAILED" : st.duration < 0 ? "UNKNOWN" : "PASSED",
         duration: st.duration < 0 ? null : st.duration,
+        started:
+          st.startTime instanceof Date ? st.startTime.getTime() : undefined,
         error: st.error
           ? safeError(st.error, this.options)
           : st.duration < 0
@@ -144,6 +148,11 @@ export default class ApiPlaywrightReporter implements Reporter {
         assertions: [],
         attachments: [],
       });
+    for (const [native, step] of stepMap) {
+      let parent = native.parent;
+      while (parent && !stepMap.has(parent)) parent = parent.parent;
+      if (parent) step.parentId = stepMap.get(parent)!.id;
+    }
     // The SDK reports skip control on hook containers as a step error, while
     // omitting it from actual result.errors. Keep that public distinction.
     if (test.expectedStatus === "skipped")
@@ -187,6 +196,86 @@ export default class ApiPlaywrightReporter implements Reporter {
       assertions: [],
       attachments: [],
     };
+    const publicSpans = new Map<TestStep, ExecutionStep>();
+    for (const [index, native] of nativeSteps.entries())
+      if (
+        ["expect", "pw:api"].includes(native.category) &&
+        !(() => {
+          for (let p = native.parent; p; p = p.parent)
+            if (/_apiReportEvidence/.test(p.title)) return true;
+          return false;
+        })()
+      ) {
+        const title = cleanText(native.title, this.options).replace(
+          /(?:https?:\/\/|\/)[^\s"']+/g,
+          (url) => safeURL(url, this.options).url,
+        );
+        publicSpans.set(native, {
+          id: test.id + ":" + result.retry + ":public:" + index,
+          text: title,
+          keyword: "",
+          semantic: "",
+          kind: "step",
+          phase:
+            native.category === "expect"
+              ? "NATIVE_ASSERTION_SPAN"
+              : "NATIVE_API_SPAN",
+          status: native.error
+            ? "FAILED"
+            : native.duration < 0
+              ? "UNKNOWN"
+              : "PASSED",
+          duration: native.duration < 0 ? null : native.duration,
+          started:
+            native.startTime instanceof Date
+              ? native.startTime.getTime()
+              : undefined,
+          error: native.error
+            ? safeError(native.error, this.options)
+            : undefined,
+          sourceFile: native.location
+            ? cleanText(path.basename(native.location.file), this.options)
+            : undefined,
+          sourceLine: native.location?.line,
+          calls: [],
+          assertions: [],
+          attachments: [],
+        });
+      }
+    for (const [native, span] of publicSpans) {
+      let parent = native.parent;
+      while (parent && !publicSpans.has(parent) && !stepMap.has(parent))
+        parent = parent.parent;
+      const owner = parent
+        ? (publicSpans.get(parent) ?? stepMap.get(parent)!)
+        : root;
+      span.parentId = owner.id;
+      (owner.substeps ??= []).push(span);
+    }
+    const rememberPublic = (id: string, owner: ExecutionStep) => {
+      if (!owner.substeps?.length) return;
+      const known = this.publicScopeSteps.get(id) ?? [];
+      for (const span of owner.substeps) {
+        span.parentId = id;
+        if (!known.some((s) => s.id === span.id)) known.push(span);
+      }
+      this.publicScopeSteps.set(id, known);
+      delete owner.substeps;
+    };
+    const workerCandidates = readHookScopes(this.options).filter(
+      (h) =>
+        h.phase === "WORKER_FIXTURE" && h.worker === String(result.workerIndex),
+    );
+    for (const [native, owner] of stepMap)
+      if (native.category === "fixture" && owner.substeps?.length) {
+        const name = native.title
+          .replace(/^fixture:\s*/, "")
+          .replace(/^Fixture "([^"]+)"$/, "$1");
+        const candidates = workerCandidates.filter(
+          (h) => h.scopeName === "Fixture " + name,
+        );
+        if (candidates.length === 1) rememberPublic(candidates[0].id, owner);
+      }
     const ownerByName = new Map<string, ExecutionStep>();
     const workerHooks = (
       nativeSteps.some((s) => s.category === "fixture" && s.error)
@@ -310,6 +399,7 @@ export default class ApiPlaywrightReporter implements Reporter {
           const value = body && JSON.parse(body.toString());
           const owner = ownerByName.get(att.name);
           if (typeof value?.id === "string" && owner?.kind === "hook") {
+            rememberPublic("run:" + value.id, owner);
             const skipNodes = [owner];
             const original = [...stepMap].find(
               ([, step]) => step === owner,
@@ -340,6 +430,12 @@ export default class ApiPlaywrightReporter implements Reporter {
         } catch {
           /* invalid scope marker cannot establish ownership */
         }
+    const evidenceOptions = {
+      ...this.options,
+      ...test.parent.project?.()?.metadata?.apiReport,
+      secretValues: this.options.secretValues,
+      sensitiveKeys: this.options.sensitiveKeys,
+    };
     const records = new Map<string, { value: any; owner: ExecutionStep }>();
     const assertionRecords: { value: any; owner: ExecutionStep }[] = [];
     let bytes = 0;
@@ -349,7 +445,7 @@ export default class ApiPlaywrightReporter implements Reporter {
       // Blob/merge replay supplies public attachment paths instead of in-memory bodies.
       if (!payload && att.path) {
         try {
-          if (fs.statSync(att.path).size <= 65536)
+          if (fs.statSync(att.path).size <= exchangeLimit(evidenceOptions))
             payload = fs.readFileSync(att.path);
         } catch {
           this.errors.push("API attachment unavailable during replay");
@@ -357,9 +453,8 @@ export default class ApiPlaywrightReporter implements Reporter {
       }
       if (!payload) continue;
       if (
-        payload.length > 65536 ||
-        bytes + payload.length >
-          (this.options.maxEvidenceBytes ?? 16 * 1024 * 1024)
+        payload.length > exchangeLimit(evidenceOptions) ||
+        bytes + payload.length > evidenceLimit(this.options)
       ) {
         this.omitted++;
         continue;
@@ -414,7 +509,7 @@ export default class ApiPlaywrightReporter implements Reporter {
     const { calls, assertions } = normalizeEvidence(
       records,
       assertionRecords,
-      this.options,
+      evidenceOptions,
     );
     for (const [native, step] of stepMap)
       if (step.assertions.some((a) => a.nativeFailure === true)) {
@@ -503,6 +598,7 @@ export default class ApiPlaywrightReporter implements Reporter {
         "The native runner reported an interrupted run. Available evidence is retained without inferring callback completion.",
       );
     model.run = {
+      nativeStatus: result.status,
       success: result.status === "passed",
       status: status(result.status),
       started: this.start,
@@ -525,6 +621,7 @@ export default class ApiPlaywrightReporter implements Reporter {
           number,
           worker: String(r.workerIndex),
           status: status(r.status),
+          nativeStatus: r.status,
           duration: r.duration,
           started: r.startTime.getTime(),
           complete: true,
@@ -657,8 +754,12 @@ export default class ApiPlaywrightReporter implements Reporter {
         average: timings.length
           ? timings.reduce((a, b) => a + b, 0) / timings.length
           : null,
-        min: timings.length ? Math.min(...timings) : null,
-        max: timings.length ? Math.max(...timings) : null,
+        min: timings.length
+          ? timings.reduce((a, b) => Math.min(a, b), Infinity)
+          : null,
+        max: timings.length
+          ? timings.reduce((a, b) => Math.max(a, b), -Infinity)
+          : null,
         median: percentile(timings, 0.5),
         p90: percentile(timings, 0.9),
         p95: percentile(timings, 0.95),
@@ -678,6 +779,8 @@ export default class ApiPlaywrightReporter implements Reporter {
       );
       for (const hook of model.runHooks) {
         const native = this.runOutcomes.get(hook.id);
+        if (this.publicScopeSteps.has(hook.id))
+          hook.substeps = this.publicScopeSteps.get(hook.id);
         if (hook.assertions.some((a) => a.nativeFailure === true)) {
           hook.status = "FAILED";
           hook.error = native?.unhandledFailure

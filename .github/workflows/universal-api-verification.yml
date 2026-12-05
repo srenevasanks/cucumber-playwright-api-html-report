@@ -33,6 +33,8 @@ jobs:
       - run: node tests/auto-capture.cjs
       - run: node tests/universal-security.cjs
       - run: node tests/hooks-security.cjs
+      - name: Payload completeness, configured limits, binary security and real cURL replay
+        run: node tests/forensics-security.cjs
       - run: node tests/resilience.cjs
       - run: node tests/volume.cjs
       - name: Full offline browser suite using the generated execution and volume reports
@@ -175,6 +177,7 @@ jobs:
         env:
           HOOK_RESULTS: ${{ runner.temp }}/hook-verification.json
           HOOK_ACCEPTANCE: ${{ runner.temp }}/hooks
+          FORENSICS_ACCEPTANCE: ${{ runner.temp }}/forensics
         run: node tests/hooks-consumer.cjs
           "$RUNNER_TEMP/package/"*.tgz
       - name: Offline browser investigation
@@ -184,6 +187,15 @@ jobs:
           node tests/universal-browser.cjs "$RUNNER_TEMP/acceptance/report.html"
 
           node tests/hooks-browser.cjs "$RUNNER_TEMP/hooks/report.html"
+          node tests/forensics-browser.cjs "$RUNNER_TEMP/forensics/report.html"
+      - name: Static Cucumber body-limit configuration from a pristine consumer
+        if: matrix.node == '24.11.1' && matrix.adapter.id == 'cucumber13-ts-cjs'
+        shell: bash
+        env:
+          HOOK_MODES: forensicscap
+          VERIFY_BODY_LIMIT: "512"
+          HOOK_RESULTS: ${{ runner.temp }}/capped-verification.json
+        run: node tests/hooks-consumer.cjs "$RUNNER_TEMP/package/"*.tgz
       - name: Retained independent macOS acceptance — seven scenarios, 20 calls, 24 assertions
         if: matrix.os == 'macos-latest' && matrix.node == '24.11.1' && matrix.adapter.id == 'cucumber13-ts-cjs'
         shell: bash
@@ -214,5 +226,7 @@ jobs:
 
             ${{ runner.temp }}/hook-verification.json
             ${{ runner.temp }}/hooks/
+            ${{ runner.temp }}/forensics/
+            ${{ runner.temp }}/capped-verification.json
           if-no-files-found: warn
           retention-days: 14

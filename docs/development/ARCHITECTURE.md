@@ -45,3 +45,13 @@ The CI matrix is a finite set of candidate combinations, not a promise about eve
 - Framework versions outside the exact candidate minors fail preflight. Patch versions and untested peer-range combinations are not independently verified by inference.
 
 Repository-wide `format:check` now passes without excluding the README, changelog or screenshot script. CI includes this complete formatting gate, production security checks and all retained reporter regressions. The exact latest run and verdict must be read from VERIFICATION.md; historical checkpoint results do not verify subsequent changes.
+
+## Available API payloads and investigation
+
+Capture retains sanitized JSON and automatic inert text, declared text encodings, multipart fields/files and exact binary bytes. Body, exchange and collector limits are configurable; byte counts, configured limits, transformations and unavailable states are retained. The defaults are 8 MiB/body, 32 MiB/exchange and 128 MiB/collector scope. Zero disables a byte limit. Structured depth and collection policies are explicit. Custom serializers are not invoked by observation. Stream inputs are not consumed. See [capture policies](../capture.md).
+
+Public native SDK operation and assertion spans remain nested under their actual lifecycle scope. Unsupported matcher operands remain unavailable even when their public operation outcome is visible. Cucumber attempt completion uses the observed Messages timestamp; native attempt ends use public start plus duration and are labelled derived. Attempt IDs disambiguate repeated step IDs. No global request is assigned to a nearby scenario.
+
+The renderer derives a timestamp-ordered timeline, first observed failure set and endpoint statistics from the sanitized model after global-hook merging. These describe recorded facts, not dependency or root-cause inference. Retry comparison aligns scope, method, path and occurrence position and labels that alignment. The approved template and CSS remain unchanged. Viewer extensions reuse existing disclosures and dialogs. Binary downloads use inert local blobs; only recognized raster signatures receive previews. XML formatting is display-only and original sanitized text remains accessible.
+
+The SDK exposes a final APIResponse rather than wire redirect hops, interim 1xx, streaming chunks, TLS/DNS timings or implicit cookie headers. Those are explicitly unavailable. cURL supports POSIX and PowerShell quoting, literal text, binary-file prerequisites and multipart parts; sanitized or unavailable credentials must be supplied by the investigator. The setup adapter schema is 6; older generated wrappers require rollback and setup using their retained backups.

@@ -5,6 +5,7 @@ const os = require("node:os");
 const http = require("node:http");
 const assert = require("node:assert/strict");
 const { spawn } = require("node:child_process");
+const forensicFixture = require("./forensics-fixture.cjs");
 const pkg = "cucumber-playwright-api-html-report";
 const kind = process.env.VERIFY_FRAMEWORK || "playwright";
 const pw = process.env.VERIFY_PW || "1.65.1";
@@ -111,8 +112,10 @@ async function main() {
     const incoming = new URL(req.url, "http://localhost");
     const route = incoming.pathname,
       id = incoming.searchParams.get("verificationId");
-    received.push([id, req.method, route]);
+    if (incoming.searchParams.get("redirectHop") !== "1")
+      received.push([id, req.method, route]);
     res.setHeader("x-verification-id", id ?? "");
+    if (forensicFixture.handle(req, res)) return;
     if (
       route === "/interrupt-ready/b" &&
       interruptionChild &&
@@ -171,16 +174,17 @@ async function main() {
       `
 function route(method${ts ? ":string" : ""},endpoint${ts ? ":string" : ""}){const id=randomUUID();appendFileSync('api-invocations.ndjson',JSON.stringify([id,method,endpoint])+'\\n');return ${JSON.stringify(base)}+endpoint+'?verificationId='+id}
 const saved=new WeakMap${ts ? "<object,any>" : ""}();
-async function exchange(label${ts ? ":string" : ""},world${ts ? "?:object" : ""}){const c=await request.newContext({extraHTTPHeaders:{authorization:'Bearer hook-client-secret'}});try{const results=await Promise.all([c.get(route('GET','/'+label+'/a')),c.post(route('POST','/'+label+'/b'),{data:{password:'hook-body-secret'}})]);for(const r of results){strictEqual(r.status(),200);const data=await r.json();strictEqual(data.value,7);if(world&&r===results[0])saved.set(world,data)}${kind !== "cucumber" ? "strictEqual('project-policy-value','project-policy-value');" : ""}return results[0]}finally{await c.dispose()}}
-async function laterFailure(){const c=await request.newContext();try{const r=await c.get(route('GET','/later-failure'));const body=await r.json();strictEqual(body.value,999)}finally{await c.dispose()}}
-async function paths(){const c=await request.newContext();try{const r=await c.get(route('GET','/path-json'));const data=await r.json();strictEqual((JSONPath({path:'$.value',json:data})${ts ? " as unknown[]" : ""})[0],7);${kind !== "cucumber" ? "if(['soft','suitesoft','softskipfail','suitesoftskipfail'].includes(process.env.HOOK_MODE||'')){expect.soft(data.value).toBe(999);expect.soft(data.value).toBe(998);expect.soft(data.value).toBe(7)}" : ""}if(process.env.HOOK_MODE==='caught'){for(const expected of [999,998]){try{strictEqual(data.value,expected)}catch(error){strictEqual(Boolean(error),true)}}strictEqual(data.value,7)}const x=await c.get(route('GET','/xml'));const doc${ts ? ":any" : ""}=new DOMParser().parseFromString(await x.text(),'text/xml');strictEqual(select('string(/root/value)',doc),'7');strictEqual(select('string(/root/token)',doc),'hook-xml-secret')}finally{await c.dispose()}}
+async function exchange(label${ts ? ":string" : ""},world${ts ? "?:object" : ""}){const c=await request.newContext({extraHTTPHeaders:{authorization:'Bearer hook-client-secret'}});try{const results=await Promise.all([c.get(route('GET','/'+label+'/a')),c.post(route('POST','/'+label+'/b'),{data:{password:'hook-body-secret'}})]);for(const r of results){strictEqual(r.status(),200);const data=await r.json();strictEqual(data.value,7);if(world&&r===results[0])saved.set(world,data)}${kind !== "cucumber" ? "strictEqual('project-policy-value','project-policy-value');" : ""}if(process.env.HOOK_MODE?.startsWith('forensics')&&['global-setup','cucumber-before-all','before-each','bdd-before','cucumber-before'].includes(label))await hookFormats(c,label);return results[0]}finally{await c.dispose()}}
+async function laterFailure(){const c=await request.newContext();try{const r=await c.get(route('GET',process.env.HOOK_MODE==='forensicsretry'?'/evidence/retry-value':'/later-failure'),{headers:{'x-scenario-key':process.env.FORENSIC_SCENARIO||'unknown'}});const body=await r.json();strictEqual(body.value,999)}finally{await c.dispose()}}
+async function paths(){const c=await request.newContext();try{const r=await c.get(route('GET','/path-json'));const data=await r.json();strictEqual((JSONPath({path:'$.value',json:data})${ts ? " as unknown[]" : ""})[0],7);${kind !== "cucumber" ? "if(['soft','suitesoft','softskipfail','suitesoftskipfail'].includes(process.env.HOOK_MODE||'')){expect.soft(data.value).toBe(999);expect.soft(data.value).toBe(998);expect.soft(data.value).toBe(7)}" : ""}if(process.env.HOOK_MODE==='caught'){for(const expected of [999,998]){try{strictEqual(data.value,expected)}catch(error){strictEqual(Boolean(error),true)}}strictEqual(data.value,7)}const x=await c.get(route('GET','/xml'));const doc${ts ? ":any" : ""}=new DOMParser().parseFromString(await x.text(),'text/xml');strictEqual(select('string(/root/value)',doc),'7');strictEqual(select('string(/root/token)',doc),'hook-xml-secret');if(process.env.HOOK_MODE?.startsWith('forensics')){await formats();${kind !== "cucumber" ? "expect(7).toBeGreaterThan(0);try{expect(7).toBeGreaterThan(999)}catch(error){strictEqual(Boolean(error),true)}" : ""}}}finally{await c.dispose()}}
+${forensicFixture.clientSource(ts)}
 ${esm || ts ? "export {exchange,paths,laterFailure,saved};" : "exports.exchange=exchange;exports.paths=paths;exports.laterFailure=laterFailure;exports.saved=saved;"}
 `;
     write("clients/api." + ext, client);
     if (kind !== "cucumber") {
       write(
         "sentinel.cjs",
-        String.raw`const fs=require('fs');module.exports=class{rows=[];onTestEnd(t,r){this.rows.push([t.title,r.status,r.retry]);const steps=[];function walk(list){for(const s of list){if(s.error)steps.push({title:s.title,category:s.category,message:s.error.message,location:s.location});walk(s.steps)}}walk(r.steps);fs.appendFileSync("native-events.ndjson",JSON.stringify({mode:process.env.HOOK_MODE,worker:r.workerIndex,errors:r.errors.map(e=>({message:e.message,location:e.location})),steps})+"\n")}onEnd(){fs.writeFileSync('native-results.json',JSON.stringify(this.rows.sort()))}}`,
+        String.raw`const fs=require('fs');module.exports=class{rows=[];onTestEnd(t,r){this.rows.push([t.title,r.status,r.retry]);const steps=[];function walk(list){for(const s of list){if(s.error||["expect","pw:api"].includes(s.category))steps.push({title:s.title,category:s.category,message:s.error?.message,location:s.location});walk(s.steps)}}walk(r.steps);fs.appendFileSync("native-events.ndjson",JSON.stringify({mode:process.env.HOOK_MODE,worker:r.workerIndex,errors:r.errors.map(e=>({message:e.message,location:e.location})),steps})+"\n")}onEnd(){fs.writeFileSync('native-results.json',JSON.stringify(this.rows.sort()))}}`,
       );
       for (const [file, phase] of [
         ["setup", "global-setup"],
@@ -201,7 +205,7 @@ ${esm || ts ? "export {exchange,paths,laterFailure,saved};" : "exports.exchange=
           imp("{ strictEqual }", "node:assert") +
           `${esm || ts ? "export const test=" : "const test=exports.test="}base.extend${ts ? "<{local:string},{workerClient:string}>" : ""}({"workerClient":[async({},use)=>{await exchange('worker-setup');if(process.env.HOOK_MODE==='workerskip')base.skip();if(process.env.HOOK_MODE==='workerfail')strictEqual(7,999);if(process.env.HOOK_MODE==='workertimeout')await new Promise(()=>{});await use('worker');await exchange('worker-teardown')},{scope:'worker',auto:true,timeout:process.env.HOOK_MODE==='workertimeout'?500:30000}],async local({},use){await exchange('fixture-setup');if(process.env.HOOK_MODE==='fixtureskip')base.skip();await use('local');await exchange('fixture-teardown');if(process.env.HOOK_MODE==='fixtureafterskip')base.skip()}});`,
       );
-      let config = `{projects:[{name:'hooks',metadata:{apiReport:{secretValues:['project-policy-value']}}}],globalTimeout:process.env.HOOK_MODE==='globaltimeout'?3000:0,testDir:'spec',workers:2,fullyParallel:true,retries:2,globalSetup:'./support/setup.${ext}',globalTeardown:'./support/teardown.${ext}',reporter:[['./sentinel.cjs']]}`;
+      let config = `{metadata:{apiReport:{errorDetails:true,secretValues:['forensics-secret']}},projects:[{name:'hooks',metadata:{apiReport:{secretValues:['project-policy-value','forensics-secret'],maxBodyBytes:process.env.HOOK_MODE==='forensicscap'?512:undefined}}}],globalTimeout:process.env.HOOK_MODE==='globaltimeout'?3000:0,testDir:'spec',workers:2,fullyParallel:true,retries:2,globalSetup:'./support/setup.${ext}',globalTeardown:'./support/teardown.${ext}',reporter:[['./sentinel.cjs']]}`;
       if (kind === "playwright") {
         write(
           "spec/hooks.spec." + ext,
@@ -211,9 +215,9 @@ ${esm || ts ? "export {exchange,paths,laterFailure,saved};" : "exports.exchange=
             `
 test.beforeAll(async()=>{await exchange('before-all');if(process.env.HOOK_MODE==='suitefail')strictEqual(7,999);if(['suitesoft','suitesoftskipfail'].includes(process.env.HOOK_MODE||''))await paths();if(process.env.HOOK_MODE==='suitesoftskipfail')test.skip();if(process.env.HOOK_MODE==='suitefinallyfail'){try{test.skip()}finally{strictEqual(7,999)}}if(['suiteskip','suiteafterfail','suitehookskip'].includes(process.env.HOOK_MODE||''))test.skip();if(process.env.HOOK_MODE==='suitetimeout'){test.setTimeout(500);await new Promise(()=>{})}});
 test.afterAll(async()=>{await exchange('after-all');if(process.env.HOOK_MODE==='suiteafterfail')strictEqual(7,999);if(process.env.HOOK_MODE==='suitehookskip')test.skip()});
-test.beforeEach(async({},info)=>{await exchange('before-each');if(process.env.HOOK_MODE==='retry')strictEqual(info.retry,2);if(process.env.HOOK_MODE==='failed')strictEqual(7,999);if(['skipped','hookskips'].includes(process.env.HOOK_MODE||''))test.skip();if(process.env.HOOK_MODE==='skipfinallyfail'){try{test.skip()}finally{strictEqual(7,999)}}if(process.env.HOOK_MODE==='softskipfail'){await paths();test.skip()}if(process.env.HOOK_MODE==='timeout'){test.setTimeout(150);await new Promise(()=>{})}});
+test.beforeEach(async({},info)=>{process.env.FORENSIC_SCENARIO=info.title;await exchange('before-each');if(process.env.HOOK_MODE==='retry')strictEqual(info.retry,2);if(process.env.HOOK_MODE==='failed')strictEqual(7,999);if(['skipped','hookskips'].includes(process.env.HOOK_MODE||''))test.skip();if(process.env.HOOK_MODE==='skipfinallyfail'){try{test.skip()}finally{strictEqual(7,999)}}if(process.env.HOOK_MODE==='softskipfail'){await paths();test.skip()}if(process.env.HOOK_MODE==='timeout'){test.setTimeout(150);await new Promise(()=>{})}});
 test.afterEach(async()=>{await exchange('after-each');if(process.env.HOOK_MODE==='afterfail')strictEqual(7,999);if(process.env.HOOK_MODE==='hookskips')test.skip()});
-for(const name of ['first scenario','second scenario'])test(name,async({local})=>{strictEqual(local,'local');await test.step('first successful step',async()=>{await exchange('step-first');await paths();if(process.env.HOOK_MODE==='interrupted'){await exchange('interrupt-ready');await new Promise(()=>{})}});await test.step('later assertion-only step',async()=>{strictEqual(7,7);if(process.env.HOOK_MODE==='latefail'){await laterFailure()}})});
+for(const name of ['first scenario','second scenario'])test(name,async({local})=>{strictEqual(local,'local');await test.step('first successful step',async()=>{await exchange('step-first');await paths();if(process.env.HOOK_MODE==='interrupted'){await exchange('interrupt-ready');await new Promise(()=>{})}});await test.step('later assertion-only step',async()=>{strictEqual(7,7);if(['latefail','forensicsretry'].includes(process.env.HOOK_MODE||'')){await laterFailure()}})});
 `,
         );
       } else {
@@ -240,8 +244,8 @@ const {Given,Then,Before,After,BeforeAll,AfterAll,BeforeStep:setupStep,AfterStep
 ${!bdd.startsWith("8.") ? "setupWorker({timeout:process.env.HOOK_MODE==='bddworkertimeout'?500:30000},async({})=>{await exchange('bdd-worker-before');if(process.env.HOOK_MODE==='bddworkerfail')strictEqual(7,999);if(process.env.HOOK_MODE==='bddworkerskip')test.skip();if(process.env.HOOK_MODE==='bddworkertimeout')await new Promise(()=>{})});cleanupWorker(async({})=>{await exchange('bdd-worker-after')});" : ""}
 setupStep({timeout:process.env.HOOK_MODE==='steptimeout'?150:5000},async({})=>{await exchange('bdd-before-step');if(process.env.HOOK_MODE==='stepfail')strictEqual(7,999);if(process.env.HOOK_MODE==='stepskip')test.skip();if(process.env.HOOK_MODE==='steptimeout')await new Promise(()=>{})});AfterStep({name:'Verification after-step'},async({})=>{await exchange('bdd-after-step');if(process.env.HOOK_MODE==='stepafterfail')strictEqual(7,999)});
 BeforeAll(async({})=>{await exchange('bdd-before-all');if(process.env.HOOK_MODE==='suitefail')strictEqual(7,999)});AfterAll(async({})=>{await exchange('bdd-after-all')});
-Before(async({$testInfo})=>{await exchange('bdd-before');if(process.env.HOOK_MODE==='retry')strictEqual($testInfo.retry,2);if(process.env.HOOK_MODE==='failed')strictEqual(7,999);if(process.env.HOOK_MODE==='skipped')test.skip();if(process.env.HOOK_MODE==='skipfinallyfail'){try{test.skip()}finally{strictEqual(7,999)}}if(process.env.HOOK_MODE==='softskipfail'){await paths();test.skip()}if(process.env.HOOK_MODE==='timeout'){$testInfo.setTimeout(150);await new Promise(()=>{})}});
-After(async({})=>{await exchange('bdd-after');if(process.env.HOOK_MODE==='afterfail')strictEqual(7,999)});Given('a real API exchange',async({local})=>{strictEqual(local,'local');await exchange('bdd-step');await paths()});Then('an assertion-only step',async({})=>{strictEqual(7,7);if(process.env.HOOK_MODE==='latefail'){await laterFailure()}});
+Before(async({$testInfo})=>{process.env.FORENSIC_SCENARIO=$testInfo.title;await exchange('bdd-before');if(process.env.HOOK_MODE==='retry')strictEqual($testInfo.retry,2);if(process.env.HOOK_MODE==='failed')strictEqual(7,999);if(process.env.HOOK_MODE==='skipped')test.skip();if(process.env.HOOK_MODE==='skipfinallyfail'){try{test.skip()}finally{strictEqual(7,999)}}if(process.env.HOOK_MODE==='softskipfail'){await paths();test.skip()}if(process.env.HOOK_MODE==='timeout'){$testInfo.setTimeout(150);await new Promise(()=>{})}});
+After(async({})=>{await exchange('bdd-after');if(process.env.HOOK_MODE==='afterfail')strictEqual(7,999)});Given('a real API exchange',async({local})=>{strictEqual(local,'local');await exchange('bdd-step');await paths()});Then('an assertion-only step',async({})=>{strictEqual(7,7);if(['latefail','forensicsretry'].includes(process.env.HOOK_MODE||'')){await laterFailure()}});
 `,
         );
       }
@@ -280,8 +284,8 @@ BeforeAll({name:'Callback verification'},function(done${ts ? "?:(error?:unknown)
 BeforeAll({timeout:process.env.HOOK_MODE==='globaltimeout'?500:5000},async function(){await exchange('cucumber-before-all');if(process.env.HOOK_MODE==='globaltimeout')await new Promise(()=>{});if(process.env.HOOK_MODE==='globalfail')throw Error('global setup expected failure')});
 AfterAll(async function(){await exchange('cucumber-after-all');if(process.env.HOOK_MODE==='teardownfail')throw Error('global teardown expected failure')});
 const tries=new Map${ts ? "<string,number>" : ""}();
-Before({timeout:process.env.HOOK_MODE==='timeout'?500:5000},async function({pickle}){await exchange('cucumber-before');if(process.env.HOOK_MODE==='retry'){const n=tries.get(pickle.id)??0;tries.set(pickle.id,n+1);strictEqual(n,2)}if(process.env.HOOK_MODE==='failed')strictEqual(7,999);if(process.env.HOOK_MODE==='skipped')return 'skipped';if(process.env.HOOK_MODE==='timeout')await new Promise(()=>{})});
-BeforeStep(async function(){await exchange('cucumber-before-step',this)});AfterStep(async function(){await exchange('cucumber-after-step');const cached=saved.get(this);strictEqual(cached.value,7)});After(async function(){await exchange('cucumber-after');if(process.env.HOOK_MODE==='afterfail')strictEqual(7,999)});Given('a real API exchange',async function(){const cached=saved.get(this);strictEqual(cached.value,7);const alias=cached.token;strictEqual(alias,'hook-server-secret');await exchange('cucumber-step');await paths()});if(process.env.HOOK_MODE!=='undefined')Then('an assertion-only step',async function(){if(process.env.HOOK_MODE==='pending')return 'pending';strictEqual(7,7);if(process.env.HOOK_MODE==='latefail'){await laterFailure()}});
+Before({timeout:process.env.HOOK_MODE==='timeout'?500:5000},async function({pickle}){process.env.FORENSIC_SCENARIO=pickle.id;await exchange('cucumber-before');if(process.env.HOOK_MODE==='retry'){const n=tries.get(pickle.id)??0;tries.set(pickle.id,n+1);strictEqual(n,2)}if(process.env.HOOK_MODE==='failed')strictEqual(7,999);if(process.env.HOOK_MODE==='skipped')return 'skipped';if(process.env.HOOK_MODE==='timeout')await new Promise(()=>{})});
+BeforeStep(async function(){await exchange('cucumber-before-step',this)});AfterStep(async function(){await exchange('cucumber-after-step');const cached=saved.get(this);strictEqual(cached.value,7)});After(async function(){await exchange('cucumber-after');if(process.env.HOOK_MODE==='afterfail')strictEqual(7,999)});Given('a real API exchange',async function(){const cached=saved.get(this);strictEqual(cached.value,7);const alias=cached.token;strictEqual(alias,'hook-server-secret');await exchange('cucumber-step');await paths()});if(process.env.HOOK_MODE!=='undefined')Then('an assertion-only step',async function(){if(process.env.HOOK_MODE==='pending')return 'pending';strictEqual(7,7);if(['latefail','forensicsretry'].includes(process.env.HOOK_MODE||'')){await laterFailure()}});
 `,
       );
       const configuration = {
@@ -295,6 +299,13 @@ BeforeStep(async function(){await exchange('cucumber-before-step',this)});AfterS
           format: ["summary", "json:native-results.json"],
           parallel: 2,
           retry: 2,
+          formatOptions: {
+            apiReport: {
+              errorDetails: true,
+              secretValues: ["forensics-secret"],
+              maxBodyBytes: Number(process.env.VERIFY_BODY_LIMIT) || 8388608,
+            },
+          },
         },
       };
       const configFormat = process.env.VERIFY_CONFIG;
@@ -347,6 +358,9 @@ BeforeStep(async function(){await exchange('cucumber-before-step',this)});AfterS
     }
     let reporterInstalled = false;
     const execute = async (mode, extra = []) => {
+      forensicFixture.reset();
+      if (fs.existsSync(path.join(root, "api-timings.ndjson")))
+        fs.unlinkSync(path.join(root, "api-timings.ndjson"));
       if (ts) await node(bin("typescript", "bin/tsc"), ["-p", "tsconfig.json"]);
       if (fs.existsSync(path.join(root, "native-results.json")))
         fs.unlinkSync(path.join(root, "native-results.json"));
@@ -369,6 +383,9 @@ BeforeStep(async function(){await exchange('cucumber-before-step',this)});AfterS
                 ? 130
                 : [
                       "normal",
+                      "forensics",
+                      "forensicsretry",
+                      "forensicscap",
                       "caught",
                       "retry",
                       "skipped",
@@ -386,6 +403,9 @@ BeforeStep(async function(){await exchange('cucumber-before-step',this)});AfterS
                 ? 130
                 : [
                       "normal",
+                      "forensics",
+                      "forensicsretry",
+                      "forensicscap",
                       "caught",
                       "retry",
                       "skipped",
@@ -468,6 +488,9 @@ BeforeStep(async function(){await exchange('cucumber-before-step',this)});AfterS
     };
     const modes = process.env.HOOK_MODES?.split(",") ?? [
       "normal",
+      "forensics",
+      "forensicsretry",
+      ...(kind !== "cucumber" ? ["forensicscap"] : []),
       "caught",
       "failed",
       "latefail",
@@ -660,6 +683,10 @@ BeforeStep(async function(){await exchange('cucumber-before-step',this)});AfterS
           c.response.status === null
         )
           continue;
+        if (new URL(c.url).pathname.startsWith("/evidence/")) {
+          forensicFixture.verifyCall(c, { limited: mode === "forensicscap" });
+          continue;
+        }
         assert.equal(c.response.status, 200);
         assert.equal(
           c.response.headers["x-verification-id"],
@@ -1178,6 +1205,17 @@ BeforeStep(async function(){await exchange('cucumber-before-step',this)});AfterS
         ...(kind !== "cucumber" ? ["project-policy-value"] : []),
       ])
         assert(!html.includes(secret));
+      let contentVerification;
+      if (mode.startsWith("forensics")) {
+        contentVerification = forensicFixture.verifyModel(data, mode, root);
+        if (process.env.FORENSICS_ACCEPTANCE && mode === "forensicsretry") {
+          fs.mkdirSync(process.env.FORENSICS_ACCEPTANCE, { recursive: true });
+          fs.writeFileSync(
+            path.join(process.env.FORENSICS_ACCEPTANCE, "report.html"),
+            html,
+          );
+        }
+      }
       const scenarioHookGroups = new Map();
       for (const h of data.scenarios.flatMap((s) =>
         s.attempts.flatMap((a) => a.steps.filter((h) => h.kind === "hook")),
@@ -1218,6 +1256,7 @@ BeforeStep(async function(){await exchange('cucumber-before-step',this)});AfterS
         mode,
         status: data.run.status,
         scenarios: data.scenarios.length,
+        contentVerification,
         scenarioCalls: scoped.length,
         scenarioAssertions: data.scenarios.flatMap((s) =>
           s.attempts.flatMap((a) => a.assertions),

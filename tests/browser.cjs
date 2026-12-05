@@ -275,7 +275,7 @@ async function main() {
   await page.locator("#scenariosNav").click();
   await expandGroups();
   for (const [query, state] of [
-    ["Payload large", "truncated"],
+    ["Payload large", "X".repeat(40000)],
     ["Payload binary", "binary"],
     ["Payload malformed", "{broken"],
     ["Payload html", "<script>globalThis.PWNED=true</script>"],

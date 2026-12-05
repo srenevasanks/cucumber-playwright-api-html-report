@@ -1,3 +1,4 @@
+import { evidenceLimit } from "./safety.js";
 import fs from "node:fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
@@ -166,7 +167,7 @@ export function withHookScope<T>(
         if (!state.active) return;
         bytes += Buffer.byteLength(body);
         if (
-          bytes > (options.maxEvidenceBytes ?? 16 * 1024 * 1024) ||
+          bytes > evidenceLimit(options) ||
           payload.records.length >= (options.maxRecords ?? 10000)
         ) {
           payload.omitted = (payload.omitted ?? 0) + 1;
@@ -180,7 +181,8 @@ export function withHookScope<T>(
     close: (error?: unknown, result?: unknown, failed = false) => {
       if (!state.active) return;
       state.active = false;
-      payload.duration = Date.now() - started;
+      payload.completed = Date.now();
+      payload.duration = payload.completed - started;
       let controlSkip = false;
       try {
         controlSkip = skipped?.(error) === true;
@@ -303,28 +305,32 @@ export function readHookScopes(
 ): ExecutionStep[] {
   const dir = sourceDirectory ?? directory();
   if (!dir) return [];
-  const steps: ExecutionStep[] = [];
+  const steps: ExecutionStep[] & { readWarnings?: string[] } = [];
+  steps.readWarnings = [];
   const starts = new Map<string, number>();
   let total = 0;
   for (const name of fs
     .readdirSync(dir)
-    .filter((n) => /^[\w-]+\.json$/.test(n) && n !== "options.json")
-    .slice(0, 10000)) {
+    .filter((n) => /^[\w-]+\.json$/.test(n) && n !== "options.json")) {
     try {
       const file = path.join(dir, name),
         stat = fs.lstatSync(file);
       total += stat.size;
       if (
         stat.isSymbolicLink() ||
-        stat.size > 16 * 1024 * 1024 ||
-        total > 64 * 1024 * 1024
-      )
+        stat.size > evidenceLimit(options) ||
+        total > evidenceLimit(options)
+      ) {
+        steps.readWarnings.push(
+          "Hook snapshot omitted: linked file or configured evidence byte limit",
+        );
         continue;
+      }
       const parsed = JSON.parse(fs.readFileSync(file, "utf8"));
       for (const v of parsed.schema === "api-report-hook-bundle" &&
       parsed.version === 1 &&
       Array.isArray(parsed.scopes)
-        ? parsed.scopes.slice(0, 10000)
+        ? parsed.scopes
         : [parsed]) {
         if (
           !v ||
@@ -375,6 +381,7 @@ export function readHookScopes(
             ? cleanText(String(v.meta.shard), options)
             : undefined,
           started: Number.isFinite(v.started) ? v.started : undefined,
+          completed: Number.isFinite(v.completed) ? v.completed : undefined,
           captureStage: ["setup", "using", "teardown"].includes(v.stage)
             ? v.stage
             : undefined,
@@ -451,7 +458,9 @@ export function readHookScopes(
         steps.push(step);
       }
     } catch {
-      /* malformed or interrupted writes never become invented evidence */
+      steps.readWarnings.push(
+        "Malformed or interrupted hook snapshot unavailable; no evidence invented",
+      );
     }
   }
   return steps.sort(
@@ -467,7 +476,11 @@ export function addHookScopes(
   options: ReportOptions = {},
   extra: ExecutionStep[] = [],
 ): void {
-  const hooks = [...readHookScopes(options), ...extra];
+  const captured = readHookScopes(options) as ExecutionStep[] & {
+    readWarnings?: string[];
+  };
+  model.warnings.push(...(captured.readWarnings ?? []));
+  const hooks = [...captured, ...extra];
   const existing = new Set([
     ...model.runHooks.map((h) => h.id),
     ...model.scenarios.flatMap((s) =>
@@ -486,7 +499,7 @@ export function addHookScopes(
   );
   let remainingBytes = Math.max(
     0,
-    (options.maxEvidenceBytes ?? 16 * 1024 * 1024) -
+    evidenceLimit(options) -
       initial.reduce((n, v) => n + Buffer.byteLength(JSON.stringify(v)), 0),
   );
   for (const hook of hooks) {
@@ -630,8 +643,8 @@ export function addHookScopes(
   model.summary.timings = {
     count: t.length,
     average: t.length ? t.reduce((a, b) => a + b, 0) / t.length : null,
-    min: t.length ? Math.min(...t) : null,
-    max: t.length ? Math.max(...t) : null,
+    min: t.length ? t.reduce((a, b) => Math.min(a, b), Infinity) : null,
+    max: t.length ? t.reduce((a, b) => Math.max(a, b), -Infinity) : null,
     median: percentile(t, 0.5),
     p90: percentile(t, 0.9),
     p95: percentile(t, 0.95),

@@ -4,7 +4,7 @@
 
 Version 2.0.0 is an unpublished candidate on `development/universal-api-reporter`, reviewed through PR #2. Release acceptance requires the complete **55-job** compatibility workflow for the exact reviewed commit: 54 independent consumers and one quality job. A queued, cancelled or unexecuted job is not a pass. Historical successful commits do not verify later implementation changes.
 
-[Inspect workflow runs and artifacts](https://github.com/srenevasanks/cucumber-playwright-api-html-report/actions/workflows/universal-api-verification.yml). Each consumer artifact contains native execution totals, setup/idempotence/rollback results, hook evidence totals, package inventory, one primary execution HTML, one separate hook-execution HTML and three genuine browser screenshots. The designated macOS Cucumber 13 / Node 24 job additionally retains the seven-scenario acceptance execution.
+[Inspect workflow runs and artifacts](https://github.com/srenevasanks/cucumber-playwright-api-html-report/actions/workflows/universal-api-verification.yml). Each consumer artifact contains native execution totals, setup/idempotence/rollback results, hook evidence totals, package inventory, one primary execution HTML, one separate hook-execution HTML, one separate forensic execution HTML and genuine offline browser screenshots. The designated macOS Cucumber 13 / Node 24 job additionally retains the seven-scenario acceptance execution.
 
 ## Exact compatibility matrix
 
@@ -34,7 +34,7 @@ Real JSONPath/XPath equality assertions retain actual response identity, includi
 
 Native tests execute and consolidate two real blob shards. Cucumber profiles execute consecutive smoke/regression selections and verify that only the latest selected scenarios appear in one current package-owned HTML. Existing native/BDD HTML sentinels and Cucumber's original HTML formatter share the output folder and must retain their configured outputs without being archived by this package. Unit checks also preserve unrelated HTML and directories ending in .html. Offline Chromium checks Dashboard, Features, Scenarios, Failed, scenario/global request dialogs, all tabs, sanitized cURL and Escape/focus/scroll restoration.
 
-## Local candidate evidence
+## Previous checkpoint evidence (not verification of the current forensics changes)
 
 Fresh 2.0.0 tarball installation passed the retained independent consumer: **7/7 scenarios, 20 actual requests, 24 assertions**, all 20 dialogs and clipboard checks offline, approved setup, verified backups, idempotence and exact rollback.
 
@@ -59,3 +59,13 @@ WorkerInfo lacks public skip annotations. The callback observer recognizes the e
 The README uses immutable links to genuine report assets. Public sample generation is manual and uploads review artifacts; it cannot push to main. The prepared npm workflow requires explicit manual publication confirmation, main, the named publication environment, an unpublished version and a complete successful compatibility run on that exact commit. The existing environment has no GitHub reviewer-protection rules; approval is enforced by the explicit manual workflow confirmation. Publication has not been executed for this candidate.
 
 Existing published versions remain unchanged. No main merge, release tag or npm publication is part of this verification.
+
+## Current forensics verification method
+
+The new source must pass a complete new compatibility run before release readiness is claimed. Historical totals above do not verify this implementation.
+
+The original consumer fixture now includes real nested/large JSON, declared encodings, XML/SOAP/HTML/CSV, GraphQL POSTs and errors, malformed content, PDF/PNG/ZIP/opaque binary, multipart and repeated URL-encoded fields. It exercises pagination, redirect final URLs, complete returned stream bodies, interim-1xx followed by final responses, network closure and timeout without invented HTTP statuses. A separate server oracle compares actual bytes, duplicate headers, statuses and request identities. Client invocation timings bound captured SDK timestamps. Retry values 7, 8 and 999 prove retained attempt evidence and actual recovery.
+
+Forensic browser checks open every response fixture offline, compare downloaded binary bytes, inspect request binary/multipart downloads, test shell-specific clipboard output, locate timeline failures and slow endpoints, and compare retries. Script-bearing HTML/SVG is rendered inertly. Configured body limits run separately from full-payload cases; a Cucumber static-limit consumer is generated before installation rather than edited after setup. Root security tests additionally replay real cURL commands against an echo server, verify custom serializers run once, validate malformed attachment handling and enforce explicit capture policies.
+
+The response-format and exact framework/hook result matrices are generated from completed artifacts after execution. Synthetic volume tests remain separate from genuine API evidence. No source change is verified by an earlier successful workflow.

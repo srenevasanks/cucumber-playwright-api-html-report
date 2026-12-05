@@ -1,3 +1,4 @@
+import { headerEntries } from "./safety.js";
 import path from "node:path";
 import { createHash } from "node:crypto";
 import {
@@ -25,6 +26,9 @@ import {
   headers,
   safeURL,
   body,
+  normalizeBody,
+  exchangeLimit,
+  evidenceLimit,
   type CaptureOptions,
 } from "./safety.js";
 export interface ReportOptions extends CaptureOptions {
@@ -70,6 +74,9 @@ export interface ExecutionStep {
   captureOmitted?: number;
   shard?: string;
   started?: number;
+  completed?: number;
+  parentId?: string;
+  substeps?: ExecutionStep[];
   project?: string;
   status: string;
   duration: number | null;
@@ -82,6 +89,8 @@ export interface ExecutionStep {
   attachments: EvidenceAttachment[];
 }
 export interface Attempt {
+  nativeStatus?: string;
+  completed?: number | null;
   id: string;
   number: number;
   worker: string;
@@ -131,6 +140,7 @@ export interface ExecutionModel {
   environment: string;
   generated: string;
   run: {
+    nativeStatus?: string;
     status: string;
     success: boolean | null;
     started: number | null;
@@ -165,6 +175,8 @@ interface RawAttempt {
   start: TestCaseStarted;
   finish?: TestCaseFinished;
   results: Map<string, TestStepResult>;
+  stepStarts: Map<string, number>;
+  stepEnds: Map<string, number>;
   attachments: NonNullable<Envelope["attachment"]>[];
 }
 export function percentile(values: number[], p: number): number | null {
@@ -273,10 +285,20 @@ export class MessageCollector {
         this.attempts.set(e.testCaseStarted.id, {
           start: e.testCaseStarted,
           results: new Map(),
+          stepStarts: new Map(),
+          stepEnds: new Map(),
           attachments: [],
         });
+      if (e.testStepStarted) {
+        const a = this.attempts.get(e.testStepStarted.testCaseStartedId);
+        const t = timestamp(e.testStepStarted.timestamp);
+        if (a && t !== null) a.stepStarts.set(e.testStepStarted.testStepId, t);
+      }
       if (e.testStepFinished) {
         const a = this.attempts.get(e.testStepFinished.testCaseStartedId);
+        const finishedAt = timestamp(e.testStepFinished.timestamp);
+        if (a && finishedAt !== null)
+          a.stepEnds.set(e.testStepFinished.testStepId, finishedAt);
         const result = e.testStepFinished.testStepResult;
         if (!result || typeof result !== "object")
           this.warnings.push(
@@ -392,10 +414,7 @@ export class MessageCollector {
           type: text(att.mediaType),
           state: "omitted: attachment size limit",
         };
-      if (
-        evidenceBytes + bytes.length >
-        (o.maxEvidenceBytes ?? 16 * 1024 * 1024)
-      )
+      if (evidenceBytes + bytes.length > evidenceLimit(o))
         return {
           type: text(att.mediaType),
           state: "omitted: report evidence cap",
@@ -429,13 +448,13 @@ export class MessageCollector {
           type: text(att.mediaType),
           state:
             value === undefined
-              ? o.textBodies
+              ? o.textBodies !== false
                 ? "sanitized text (explicit opt-in)"
                 : "omitted: free text not trusted"
               : "sanitized JSON",
           text:
             value === undefined
-              ? o.textBodies
+              ? o.textBodies !== false
                 ? text(bytes.toString())
                 : undefined
               : structured(value, o),
@@ -528,6 +547,8 @@ export class MessageCollector {
               def?.sourceReference.location?.line ??
               h?.sourceReference.location?.line,
             status: r?.status ?? "UNKNOWN",
+            started: raw.stepStarts.get(ts.id),
+            completed: raw.stepEnds.get(ts.id),
             duration: duration(r?.duration),
             error:
               r?.message || r?.exception
@@ -605,6 +626,7 @@ export class MessageCollector {
             ? getWorstTestStepResult([...raw.results.values()]).status
             : "UNKNOWN",
         started: timestamp(raw.start.timestamp),
+        completed: raw.finish ? timestamp(raw.finish.timestamp) : null,
         duration: steps.reduce((n, s) => n + (s.duration ?? 0), 0),
         complete: !!raw.finish,
         willRetry: raw.finish?.willBeRetried ?? false,
@@ -667,7 +689,11 @@ export class MessageCollector {
             att.contentEncoding === "BASE64"
               ? Buffer.from(att.body, "base64")
               : Buffer.from(att.body);
-          if (b.length > 65536) throw Error();
+          if (b.length > exchangeLimit(o)) {
+            a.warnings.push("Evidence exceeds configured exchange byte limit");
+            omitted++;
+            continue;
+          }
           const rawEvidence = JSON.parse(b.toString()) as {
             schema?: string;
             version?: number;
@@ -681,10 +707,7 @@ export class MessageCollector {
             rawEvidence.version === 1 &&
             ["note", "artifact"].includes(rawEvidence.kind ?? "")
           ) {
-            if (
-              evidenceBytes + b.length >
-              (o.maxEvidenceBytes ?? 16 * 1024 * 1024)
-            ) {
+            if (evidenceBytes + b.length > evidenceLimit(o)) {
               a.warnings.push("Optional evidence omitted by report cap");
               continue;
             }
@@ -696,7 +719,7 @@ export class MessageCollector {
                     state: "sanitized package note",
                     text:
                       typeof rawEvidence.value === "string"
-                        ? o.textBodies
+                        ? o.textBodies !== false
                           ? text(rawEvidence.value)
                           : "[OMITTED: text policy]"
                         : structured(rawEvidence.value, o),
@@ -755,39 +778,6 @@ export class MessageCollector {
             )
               throw Error();
             const original = e;
-            const normalizeBody = (input: unknown): unknown => {
-              if (!input || typeof input !== "object")
-                return { state: "unavailable" };
-              const v = input as {
-                state?: unknown;
-                value?: unknown;
-                metadata?: unknown;
-                bytes?: number;
-              };
-              const state =
-                typeof v.state === "string" &&
-                /^(captured|omitted|unavailable|empty|truncated|malformed)/.test(
-                  v.state,
-                )
-                  ? text(v.state)
-                  : "unavailable: unsupported body record";
-              return {
-                state,
-                value:
-                  typeof v.value === "string"
-                    ? o.textBodies
-                      ? text(v.value)
-                      : "[OMITTED: text policy]"
-                    : v.value === undefined
-                      ? undefined
-                      : structured(v.value, o),
-                metadata:
-                  v.metadata === undefined
-                    ? undefined
-                    : structured(v.metadata, o),
-                bytes: typeof v.bytes === "number" ? v.bytes : undefined,
-              };
-            };
             e = {
               schema: "cucumber-playwright-evidence",
               version: 1,
@@ -796,10 +786,11 @@ export class MessageCollector {
               phase: original.phase === "complete" ? "complete" : "started",
               order: original.order,
               started: original.started,
+              completed: Number.isFinite(original.completed)
+                ? original.completed
+                : undefined,
               elapsed: original.elapsed,
-              method: text(original.method)
-                .replace(/[^A-Z]/g, "")
-                .slice(0, 16),
+              method: text(original.method),
               name: original.name ? text(original.name) : undefined,
               ...safeURL(original.url, o),
               request: {
@@ -839,11 +830,31 @@ export class MessageCollector {
                         o,
                       )
                     : "Unavailable or omitted",
-                body: normalizeBody(original.request.body),
+                body: normalizeBody(original.request.body, {
+                  ...o,
+                  bodies: o.bodies !== false && o.requestBodies !== false,
+                }),
+                options:
+                  original.request.options &&
+                  typeof original.request.options === "object"
+                    ? Object.fromEntries(
+                        Object.entries(original.request.options).filter(
+                          ([k, v]) =>
+                            [
+                              "timeout",
+                              "maxRetries",
+                              "failOnStatusCode",
+                              "ignoreHTTPSErrors",
+                            ].includes(k) &&
+                            ["number", "boolean"].includes(typeof v),
+                        ),
+                      )
+                    : undefined,
                 params: structured(original.request.params, o),
               },
               response: {
                 status: original.response.status,
+                headersArray: headerEntries(original.response.headersArray, o),
                 url: original.response.url
                   ? safeURL(original.response.url, o).url
                   : undefined,
@@ -854,10 +865,20 @@ export class MessageCollector {
                         o,
                       )
                     : "Unavailable or omitted",
-                body: normalizeBody(original.response.body),
+                body: normalizeBody(original.response.body, {
+                  ...o,
+                  bodies: o.bodies !== false && o.responseBodies !== false,
+                }),
               },
+              errorCode:
+                typeof original.errorCode === "string" &&
+                /^(?:E[A-Z_]+|TIMEOUT)$/.test(original.errorCode)
+                  ? original.errorCode
+                  : undefined,
               error: original.error
-                ? "Request threw without a returned APIResponse. Transport or configured HTTP-status behavior; raw details omitted."
+                ? o.errorDetails
+                  ? text(String(original.error))
+                  : "Request threw without a returned APIResponse. Transport or configured HTTP-status behavior; raw details omitted by errorDetails policy."
                 : undefined,
               warnings: original.warnings.map((w) => text(String(w))),
             };
@@ -872,8 +893,7 @@ export class MessageCollector {
               http.delete(e.id);
             }
             if (
-              evidenceBytes + b.length >
-                (o.maxEvidenceBytes ?? 16 * 1024 * 1024) ||
+              evidenceBytes + b.length > evidenceLimit(o) ||
               captured >= (o.maxRecords ?? 20000)
             ) {
               omitted++;
@@ -889,10 +909,7 @@ export class MessageCollector {
               typeof e.passed !== "boolean"
             )
               throw Error();
-            if (
-              evidenceBytes + b.length >
-              (o.maxEvidenceBytes ?? 16 * 1024 * 1024)
-            ) {
+            if (evidenceBytes + b.length > evidenceLimit(o)) {
               a.warnings.push("Assertion evidence omitted by report cap");
               continue;
             }
@@ -902,6 +919,7 @@ export class MessageCollector {
               version: 1,
               kind: "assertion",
               id: text(e.id),
+              timestamp: Number.isFinite(e.timestamp) ? e.timestamp : undefined,
               callId: e.callId ? text(e.callId) : undefined,
               description: text(e.description),
               subject: text(e.subject ?? "unspecified"),
@@ -1072,8 +1090,12 @@ export class MessageCollector {
           average: timings.length
             ? timings.reduce((a, b) => a + b, 0) / timings.length
             : null,
-          min: timings.length ? Math.min(...timings) : null,
-          max: timings.length ? Math.max(...timings) : null,
+          min: timings.length
+            ? timings.reduce((a, b) => Math.min(a, b), Infinity)
+            : null,
+          max: timings.length
+            ? timings.reduce((a, b) => Math.max(a, b), -Infinity)
+            : null,
           median: percentile(timings, 0.5),
           p90: percentile(timings, 0.9),
           p95: percentile(timings, 0.95),

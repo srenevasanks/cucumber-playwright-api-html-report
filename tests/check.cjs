@@ -224,7 +224,13 @@ async function main() {
           ),
         ),
       );
-      assert(calls.some((c) => c.response.body.state.includes("truncated")));
+      const large = calls.find((c) => new URL(c.url).pathname === "/large");
+      assert.equal(
+        large.response.body.value.value,
+        "X".repeat(40000),
+        "large response is fully retained by default",
+      );
+      assert.equal(JSON.parse(large.response.body.raw).value.length, 40000);
       assert(calls.some((c) => c.response.body.state.includes("malformed")));
       assert(calls.some((c) => c.response.body.state === "empty"));
       assert(calls.some((c) => c.response.body.state.includes("binary")));

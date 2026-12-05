@@ -1,12 +1,19 @@
+import { headerEntries } from "./safety.js";
 import type { ReportOptions, ExecutionStep } from "./model.js";
 import type { HttpEvidence, AssertionEvidence } from "./capture.js";
-import { cleanText, structured, safeURL, headers } from "./safety.js";
+import {
+  cleanText,
+  structured,
+  safeURL,
+  headers,
+  normalizeBody,
+} from "./safety.js";
 const normalizedHeaders = (value: unknown, options: ReportOptions) =>
   value && typeof value === "object" && !Array.isArray(value)
     ? headers(
         Object.fromEntries(
           Object.entries(value)
-            .slice(0, 100)
+
             .filter(([, v]) => typeof v === "string"),
         ),
         options,
@@ -22,19 +29,6 @@ export function normalizeEvidence(
   const calls = [...records.values()]
     .slice(0, options.maxRecords ?? 10000)
     .map(({ value, owner }) => {
-      const normalizedBody = (input: any) => ({
-        state: cleanText(
-          typeof input?.state === "string" ? input.state : "unavailable",
-          options,
-        ),
-        value:
-          typeof input?.value === "string" && !options.textBodies
-            ? "[OMITTED: text policy]"
-            : input?.value === undefined
-              ? undefined
-              : structured(input.value, options),
-        bytes: typeof input?.bytes === "number" ? input.bytes : undefined,
-      });
       const c: HttpEvidence = {
         schema: "cucumber-playwright-evidence",
         version: 1,
@@ -43,10 +37,11 @@ export function normalizeEvidence(
         phase: value.phase === "complete" ? "complete" : "started",
         order: value.order,
         started: Number.isFinite(value.started) ? value.started : 0,
+        completed: Number.isFinite(value.completed)
+          ? value.completed
+          : undefined,
         elapsed: value.elapsed,
-        method: cleanText(value.method, options)
-          .replace(/[^A-Z]/g, "")
-          .slice(0, 16),
+        method: cleanText(value.method, options),
         ...safeURL(value.url, options),
         request: {
           source: cleanText(
@@ -54,7 +49,29 @@ export function normalizeEvidence(
             options,
           ),
           headers: normalizedHeaders(value.request.headers, options),
-          body: normalizedBody(value.request.body),
+          body: normalizeBody(value.request.body, {
+            ...options,
+            bodies: options.bodies !== false && options.requestBodies !== false,
+          }),
+          options:
+            value.request.options && typeof value.request.options === "object"
+              ? Object.fromEntries(
+                  Object.entries(value.request.options).filter(
+                    ([k, v]) =>
+                      [
+                        "timeout",
+                        "maxRetries",
+                        "failOnStatusCode",
+                        "ignoreHTTPSErrors",
+                      ].includes(k) && ["number", "boolean"].includes(typeof v),
+                  ),
+                )
+              : undefined,
+          warnings: Array.isArray(value.request.warnings)
+            ? value.request.warnings.map((w: any) =>
+                cleanText(String(w), options),
+              )
+            : undefined,
           params: structured(value.request.params, options),
           encoding: [
             "json",
@@ -78,11 +95,27 @@ export function normalizeEvidence(
         },
         response: {
           status: value.response.status,
+          url:
+            typeof value.response.url === "string"
+              ? safeURL(value.response.url, options).url
+              : undefined,
+          headersArray: headerEntries(value.response.headersArray, options),
           headers: normalizedHeaders(value.response.headers, options),
-          body: normalizedBody(value.response.body),
+          body: normalizeBody(value.response.body, {
+            ...options,
+            bodies:
+              options.bodies !== false && options.responseBodies !== false,
+          }),
         },
+        errorCode:
+          typeof value.errorCode === "string" &&
+          /^(?:E[A-Z_]+|TIMEOUT)$/.test(value.errorCode)
+            ? value.errorCode
+            : undefined,
         error: value.error
-          ? "Request threw without a returned APIResponse. Raw details omitted."
+          ? options.errorDetails
+            ? cleanText(String(value.error), options)
+            : "Request threw without a returned APIResponse. Raw details omitted by errorDetails policy."
           : undefined,
         warnings: Array.isArray(value.warnings)
           ? value.warnings
@@ -104,6 +137,7 @@ export function normalizeEvidence(
           ? cleanText(value.callId, options)
           : undefined,
       passed: value.passed,
+      timestamp: Number.isFinite(value.timestamp) ? value.timestamp : undefined,
       nativeFailure:
         !value.passed && value.nativeFailure === true ? true : undefined,
       description: cleanText(String(value.description ?? "Assertion"), options),

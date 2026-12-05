@@ -10,7 +10,7 @@ One offline HTML report for API automation with **Cucumber.js, Playwright Test a
 
 ![Request details and assertion evidence](https://raw.githubusercontent.com/srenevasanks/cucumber-playwright-api-html-report/d609ae900ec9aa83bac56a889a300c0280708ea1/docs/images/request-details.png)
 
-These screenshots and the downloadable sample come from real API executions against a local demonstration server. The sample deliberately fails assertions so you can inspect HTTP `200`, response value `7`, and expected value `999`. Its credentials are artificial and redacted. Download the HTML and open it in a browser; no server is needed to view it.
+These screenshots and the downloadable sample come from real API executions against a local demonstration server. The sample retains deliberately failed attempts followed by successful retries, so you can inspect HTTP `200`, response value `7`, expected value `999`, and the later response value `999`. Its credentials are artificial and redacted. Download the HTML and open it in a browser; no server is needed to view it.
 
 ## Install and set up
 
@@ -56,6 +56,22 @@ Keep `.cucumber-api-report` backups until rollback is no longer needed. Rollback
 - Request, Response and Assertions details, sanitized Copy as cURL, search, filters and light/dark themes.
 - Exactly one consolidated current execution HTML from this reporter in `reports/`; its previous executions follow the archive policy in `report-history/`. Existing reporters keep their own output files, including HTML in a shared folder. Tag/profile selections include only the selected scenarios. Temporary verification outputs stay separate.
 - Native Playwright blob report consolidation with sanitized hook companions for distributed runs.
+
+## Investigate one execution
+
+Start with Dashboard, Features, Scenarios or Failed. Requests stay under their actual step, hook and retry; global and worker evidence stays separate. Failed also exposes observed request/assertion failures that were handled by the test, without changing its final framework outcome.
+
+Dashboard includes a searchable chronological timeline, the earliest recorded failures, endpoint duration statistics and links to the slowest calls. Timestamps identify their source; ties, incomplete callbacks and cross-worker clock uncertainty remain explicit. HTTP errors, SDK request throws, GraphQL `errors` arrays and assertion failures are separate facts, not automatic root-cause conclusions.
+
+Open a request for sanitized Request, Response and Assertions evidence, observed trace/correlation headers, raw content, copy controls and cURL. JSON and XML have readable formatting; HTML and SVG remain inert text. Raster images have safe previews. PDF, ZIP and other binary content can be downloaded from the HTML with captured-byte counts and SHA-256. Multipart fields and supported file buffers remain individually inspectable.
+
+For retries, use **Compare retry evidence**. Request, response and assertion differences are shown by path and can be downloaded. Calls are aligned by named scope, method, path and occurrence; this positional comparison does not establish API identity or dependency. Original attempts remain available independently.
+
+## Capture settings
+
+Text and binary API bodies are captured automatically. Configurable byte/depth/record budgets produce visible omission markers; there are no hidden 4 KiB string or 100-item JSON cutoffs. Set a byte limit to `0` to disable it. [Capture budgets, privacy, exception messages and replay details](docs/capture.md) explain the defaults and configuration.
+
+Copies, comparisons and downloads use sanitized evidence. Binary contents are opaque; unknown credentials cannot be detected reliably. Review reports before sharing them.
 
 ## Compatibility
 
