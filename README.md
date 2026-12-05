@@ -2,13 +2,13 @@
 
 One offline HTML report for API automation with **Cucumber.js, Playwright Test and Playwright-BDD**. Investigate scenarios, attempts, steps, hooks, requests, responses and genuine assertion results together.
 
-[Download sample HTML](https://raw.githubusercontent.com/srenevasanks/cucumber-playwright-api-html-report/d609ae900ec9aa83bac56a889a300c0280708ea1/docs/sample-report.html) · [Compatibility checks](https://github.com/srenevasanks/cucumber-playwright-api-html-report/actions/workflows/universal-api-verification.yml) · [Release notes](CHANGELOG.md)
+[Download sample HTML](https://raw.githubusercontent.com/srenevasanks/cucumber-playwright-api-html-report/6c5681ff04434c4769228f1108fb8206a79bfd5f/docs/sample-report.html) · [Compatibility checks](https://github.com/srenevasanks/cucumber-playwright-api-html-report/actions/workflows/universal-api-verification.yml) · [Release notes](CHANGELOG.md)
 
-![Execution dashboard](https://raw.githubusercontent.com/srenevasanks/cucumber-playwright-api-html-report/d609ae900ec9aa83bac56a889a300c0280708ea1/docs/images/dashboard.png)
+![Execution dashboard](https://raw.githubusercontent.com/srenevasanks/cucumber-playwright-api-html-report/6c5681ff04434c4769228f1108fb8206a79bfd5f/docs/images/dashboard.png)
 
-![Failure investigation](https://raw.githubusercontent.com/srenevasanks/cucumber-playwright-api-html-report/d609ae900ec9aa83bac56a889a300c0280708ea1/docs/images/failed.png)
+![Failure investigation](https://raw.githubusercontent.com/srenevasanks/cucumber-playwright-api-html-report/6c5681ff04434c4769228f1108fb8206a79bfd5f/docs/images/failed.png)
 
-![Request details and assertion evidence](https://raw.githubusercontent.com/srenevasanks/cucumber-playwright-api-html-report/d609ae900ec9aa83bac56a889a300c0280708ea1/docs/images/request-details.png)
+![Request details and assertion evidence](https://raw.githubusercontent.com/srenevasanks/cucumber-playwright-api-html-report/6c5681ff04434c4769228f1108fb8206a79bfd5f/docs/images/request-details.png)
 
 These screenshots and the downloadable sample come from real API executions against a local demonstration server. The sample retains deliberately failed attempts followed by successful retries, so you can inspect HTTP `200`, response value `7`, expected value `999`, and the later response value `999`. Its credentials are artificial and redacted. Download the HTML and open it in a browser; no server is needed to view it.
 
@@ -69,7 +69,7 @@ For retries, use **Compare retry evidence**. Request, response and assertion dif
 
 ## Capture settings
 
-Text and binary API bodies are captured automatically. Configurable byte/depth/record budgets produce visible omission markers; there are no hidden 4 KiB string or 100-item JSON cutoffs. Set a byte limit to `0` to disable it. [Capture budgets, privacy, exception messages and replay details](docs/capture.md) explain the defaults and configuration.
+Text and binary API bodies are captured automatically. Configurable byte/depth/record budgets produce visible omission markers; there are no hidden 4 KiB string or 100-item JSON cutoffs. Set a byte limit to `0` to disable it. [Capture budgets, privacy, exception messages and replay details](https://github.com/srenevasanks/cucumber-playwright-api-html-report/blob/6c5681ff04434c4769228f1108fb8206a79bfd5f/docs/capture.md) explain the defaults and configuration.
 
 Copies, comparisons and downloads use sanitized evidence. Binary contents are opaque; unknown credentials cannot be detected reliably. Review reports before sharing them.
 
