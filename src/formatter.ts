@@ -3,6 +3,7 @@ import { MessageCollector, type ReportOptions } from "./model.js";
 import { executionIdentity, writeExecutionReport } from "./output.js";
 import { renderReport } from "./render.js";
 import { cleanupAutomaticOptions } from "./auto-options.js";
+import { addHookScopes } from "./hook-scope.js";
 const formatter: FormatterPlugin<ReportOptions> = {
   type: "formatter",
   optionsKey: "apiReport",
@@ -12,6 +13,7 @@ const formatter: FormatterPlugin<ReportOptions> = {
     return () => {
       try {
         const model = collector.finish();
+        addHookScopes(model, options ?? {});
         if (options.outputDirectory) {
           const identity = executionIdentity(
             options.effectiveTagExpression ?? null,

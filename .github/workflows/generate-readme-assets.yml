@@ -1,58 +1,49 @@
-name: Build public README example assets
+name: Generate report sample for review
 on:
-  push:
-    branches: [main]
-    paths:
-      - .github/workflows/generate-readme-assets.yml
   workflow_dispatch:
 permissions:
-  contents: write
+  contents: read
 jobs:
   generate:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
-          persist-credentials: true
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '24.11.1'
+          node-version: 24.11.1
           cache: npm
-      - name: Install package dependencies and Chromium
+      - name: Build and pack the actual package
+        shell: bash
         run: |
           npm ci
-          npm exec -- playwright install chromium
-      - name: Build reporter and pack actual installable archive
-        run: |
           npm run build
-          mkdir -p "$RUNNER_TEMP/npm-package"
-          npm pack --pack-destination "$RUNNER_TEMP/npm-package"
-      - name: Re-run independent API fixture to produce verified real report
+          npm exec -- playwright install --with-deps chromium
+          mkdir -p "$RUNNER_TEMP/package"
+          npm pack --pack-destination "$RUNNER_TEMP/package"
+      - name: Generate a real diagnostic execution from an independent installation
+        shell: bash
+        env:
+          VERIFY_FRAMEWORK: cucumber
+          VERIFY_CUCUMBER: 13.3.0
+          VERIFY_PW: 1.65.1
+          VERIFY_LANGUAGE: ts
+          VERIFY_MODULE: cjs
+          HOOK_MODES: latefail
+          HOOK_RESULTS: ${{ runner.temp }}/diagnostic-verification.json
+          HOOK_ACCEPTANCE: ${{ runner.temp }}/sample
+        run: node tests/hooks-consumer.cjs "$RUNNER_TEMP/package/"*.tgz
+      - name: Verify offline investigation and capture genuine screenshots
+        shell: bash
         run: |
-          TARBALL=$(find "$RUNNER_TEMP/npm-package" -maxdepth 1 -name '*.tgz' -print -quit)
-          test -n "$TARBALL"
-          npm run verify:independent -- --tarball "$TARBALL" --work "$RUNNER_TEMP/public-example-verification" --acceptance "$RUNNER_TEMP/public-example-acceptance"
-      - name: Generate sanitized public sample and genuine screenshots
-        run: |
-          set -euo pipefail
-          test "$(find "$RUNNER_TEMP/public-example-acceptance" -maxdepth 1 -name '*.html' | wc -l)" -eq 1
-          mkdir -p docs/images
-          cp "$RUNNER_TEMP/public-example-acceptance/"*.html docs/sample-report.html
-          node scripts/generate-readme-screenshots.cjs docs/sample-report.html docs/images
-          test -s docs/sample-report.html
-          for asset in dashboard request response assertions; do test -s "docs/images/$asset.png"; done
-      - name: Publish reviewed synthetic sample assets to repository
-        run: |
-          set -euo pipefail
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add docs/sample-report.html docs/images/dashboard.png docs/images/request.png docs/images/response.png docs/images/assertions.png
-          if git diff --cached --quiet; then
-            echo "Sample assets unchanged."
-          else
-            git commit -m "docs: add real synthetic API HTML sample and screenshots"
-            git fetch origin main
-            git rebase origin/main
-            git push origin HEAD:main
-          fi
+          node tests/universal-browser.cjs "$RUNNER_TEMP/sample/report.html"
+          node tests/hooks-browser.cjs "$RUNNER_TEMP/sample/report.html"
+          test "$(find "$RUNNER_TEMP/sample" -maxdepth 1 -name '*.html' | wc -l)" -eq 1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: reviewed-report-sample
+          path: |
+            ${{ runner.temp }}/sample/
+            ${{ runner.temp }}/diagnostic-verification.json
+          if-no-files-found: error
+          retention-days: 14

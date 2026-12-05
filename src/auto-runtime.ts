@@ -1,7 +1,8 @@
 import type { APIRequest, APIRequestContext } from "playwright";
-import { world as currentWorld } from "@cucumber/cucumber";
+import { currentRecorder, currentRecorderScope } from "./runtime-scope.js";
 import { createCapture, type EvidenceRecorder } from "./capture.js";
 import type { CaptureOptions } from "./safety.js";
+import { worldSink, worldState, setWorldState } from "./world-scope.js";
 const stateKey = Symbol.for(
   "cucumber-playwright-api-html-report.capture-state.v1",
 );
@@ -11,7 +12,7 @@ function warn(): void {
   if (!warned) {
     warned = true;
     process.stderr.write(
-      "[cucumber-api-report] HTTP outside an active scenario World is not captured; no association was invented.\n",
+      "[api-report] HTTP outside its owning capture scope is not captured; no association with another test was inferred.\n",
     );
   }
 }
@@ -21,10 +22,13 @@ export function beginScenario(
     parameters?: Record<string, any>;
   },
   options: CaptureOptions,
+  scopeId?: string,
 ): void {
-  const supplied = (world as any)[
-    Symbol.for("cucumber-playwright-api-html-report.world-sink.v1")
-  ];
+  const supplied =
+    worldSink(world) ??
+    (world as any)[
+      Symbol.for("cucumber-playwright-api-html-report.world-sink.v1")
+    ];
   const attach = supplied?.attach ?? world.attach?.bind(world);
   if (typeof attach !== "function")
     throw Error(
@@ -33,6 +37,7 @@ export function beginScenario(
   const state = {} as State;
   state.active = true;
   state.recorder = createCapture({
+    scopeId,
     attach: (...args: any[]) => {
       if (!state.active) {
         warn();
@@ -42,19 +47,23 @@ export function beginScenario(
     },
     options,
   });
-  Object.defineProperty(world, stateKey, { value: state, configurable: true });
+  setWorldState(world, state);
+  if (Object.isExtensible(world))
+    Object.defineProperty(world, stateKey, {
+      value: state,
+      configurable: true,
+    });
 }
 export function endScenario(world: object): void {
-  const state = (world as any)[stateKey] as State | undefined;
-  if (state) state.active = false;
+  const state =
+    worldState(world) ?? ((world as any)[stateKey] as State | undefined);
+  if (state) {
+    state.active = false;
+    state.recorder.releaseScope();
+  }
 }
 export function automaticRecorder(): EvidenceRecorder | undefined {
-  try {
-    const state = (currentWorld as any)[stateKey] as State | undefined;
-    return state?.active ? state.recorder : undefined;
-  } catch {
-    return undefined;
-  }
+  return currentRecorder();
 }
 export function wrapRequest(factory: APIRequest): APIRequest {
   return new Proxy(factory, {
@@ -64,14 +73,20 @@ export function wrapRequest(factory: APIRequest): APIRequest {
         return typeof original === "function"
           ? original.bind(target)
           : original;
-      return async (options: Record<string, any> = {}) =>
-        wrapContext(await target.newContext(options), options);
+      return async (options: Record<string, any> = {}) => {
+        const owner = automaticRecorder();
+        const scope = { owner: owner ? new WeakRef(owner) : undefined };
+        return wrapContext(await target.newContext(options), options, scope);
+      };
     },
   });
 }
-function wrapContext(
+export function wrapContext(
   raw: APIRequestContext,
   defaults: Record<string, any>,
+  scope: { owner?: WeakRef<EvidenceRecorder> } = {
+    owner: automaticRecorder() ? new WeakRef(automaticRecorder()!) : undefined,
+  },
 ): APIRequestContext {
   const methods = new Set([
     "get",
@@ -88,8 +103,12 @@ function wrapContext(
       if (typeof original !== "function") return original;
       if (!methods.has(String(key))) return original.bind(target);
       return (...args: unknown[]) => {
-        const active = automaticRecorder();
-        if (!active) {
+        const current = currentRecorderScope();
+        const active = current?.recorder;
+        if (
+          !active ||
+          (!current.asyncSafe && scope.owner?.deref() !== active)
+        ) {
           warn();
           return original.apply(target, args);
         }

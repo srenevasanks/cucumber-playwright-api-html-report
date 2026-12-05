@@ -93,7 +93,12 @@ async function main() {
     for (let i = 0; i < (await cards.count()); i++) {
       const card = cards.nth(i);
       await card.locator(".scenario-summary").click();
+      await card.locator(".scenario-content").waitFor({ state: "visible" });
       const select = card.getByLabel("Scenario attempt", { exact: true });
+      assert(
+        (await select.locator("option").count()) > 0,
+        "actual attempt options are rendered before ownership checks",
+      );
       for (let j = 0; j < (await select.locator("option").count()); j++) {
         if (await select.isVisible()) await select.selectOption({ index: j });
         await expandEvidence();
@@ -270,7 +275,7 @@ async function main() {
   await page.locator("#scenariosNav").click();
   await expandGroups();
   for (const [query, state] of [
-    ["Payload large", "truncated"],
+    ["Payload large", "X".repeat(40000)],
     ["Payload binary", "binary"],
     ["Payload malformed", "{broken"],
     ["Payload html", "<script>globalThis.PWNED=true</script>"],

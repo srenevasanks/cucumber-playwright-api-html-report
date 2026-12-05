@@ -1,7 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
 import { createHash } from "node:crypto";
-import { createRequire } from "node:module";
 
 export interface ExecutionIdentity {
   name: string;
@@ -71,6 +70,34 @@ export function executionIdentity(
     filename: `${name}_${stamp}.html`,
   };
 }
+/** Identify this product's existing HTML without reading payloads or following links. */
+function ownedReport(file: string): boolean {
+  try {
+    if (!fs.lstatSync(file).isFile()) return false;
+    const fd = fs.openSync(file, "r");
+    try {
+      const buffer = Buffer.alloc(4096);
+      const bytes = fs.readSync(fd, buffer, 0, buffer.length, 0);
+      const head = buffer.toString("utf8", 0, bytes);
+      return [
+        [
+          "Cucumber + Playwright API Report",
+          "cucumber-playwright-api-html-report.theme",
+        ],
+        ["Cucumber + Playwright Report", "cucumber-playwright-report.theme"],
+      ].some(
+        ([title, theme]) =>
+          head.includes("<title>" + title + "</title>") &&
+          head.includes('"' + theme + '"'),
+      );
+    } finally {
+      fs.closeSync(fd);
+    }
+  } catch {
+    // Unidentified/unreadable files belong to the caller, never the archiver.
+    return false;
+  }
+}
 export function writeExecutionReport(
   directory: string,
   identity: ExecutionIdentity,
@@ -80,7 +107,12 @@ export function writeExecutionReport(
   fs.mkdirSync(directory, { recursive: true });
   const history = path.resolve(directory, "../report-history");
   const previous = archivePrevious
-    ? fs.readdirSync(directory).filter((name) => name.endsWith(".html"))
+    ? fs
+        .readdirSync(directory)
+        .filter(
+          (name) =>
+            name.endsWith(".html") && ownedReport(path.join(directory, name)),
+        )
     : [];
   if (archivePrevious) fs.mkdirSync(history, { recursive: true });
   const original = identity.filename.replace(/\.html$/, "");
@@ -123,37 +155,26 @@ export function reportConfiguration(
 ): Record<string, any> {
   let expression: string | null = null,
     source = "unavailable: effective CLI/configuration tags not supplied";
-  try {
-    if (!/cucumber(?:-js)?(?:\.js)?$/i.test(path.basename(argv[1] ?? "")))
-      throw Error();
-    const require = createRequire(import.meta.url);
-    const lib = path.dirname(require.resolve("@cucumber/cucumber"));
-    const version = JSON.parse(
-      fs.readFileSync(path.join(lib, "../package.json"), "utf8"),
-    ).version;
-    if (!/^13\.3\./.test(version)) throw Error();
-    const parser = require(
-      path.join(lib, "configuration/argv_parser.js"),
-    ).default;
-    const merge = require(
-      path.join(lib, "configuration/merge_configurations.js"),
-    ).mergeConfigurations;
-    const parsed = parser.parse(argv);
-    if (parsed.options.profile.length > 1) throw Error();
-    const resolved = merge({}, base, parsed.configuration);
-    expression = resolved.tags || "";
-    // Preserve the exact original single CLI expression when no config tags apply.
-    const values = argv.flatMap((v, i) =>
-      v === "--tags" || v === "-t"
-        ? [argv[i + 1]]
-        : v.startsWith("--tags=")
-          ? [v.slice(7)]
-          : [],
-    );
-    if (!base.tags && values.length === 1) expression = values[0];
-    source = "Cucumber.js 13.3 CLI parser and configuration merge";
-  } catch {
-    /* A safe fallback is preferable to a guessed execution label. */
+  const values = argv.flatMap((v, i) =>
+    v === "--tags" || v === "-t"
+      ? [argv[i + 1]]
+      : v.startsWith("--tags=")
+        ? [v.slice(7)]
+        : [],
+  );
+  if (
+    !argv.some(
+      (v) => v === "--profile" || v === "-p" || v.startsWith("--profile="),
+    )
+  ) {
+    const all = [base.tags, ...values].filter(Boolean);
+    expression =
+      all.length === 0
+        ? null
+        : all.length === 1
+          ? all[0]
+          : all.map((t) => "(" + t + ")").join(" and ");
+    source = "Documented CLI tag options; no private parser access";
   }
   return {
     ...base,

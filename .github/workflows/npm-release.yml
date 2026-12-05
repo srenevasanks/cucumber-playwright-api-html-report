@@ -1,24 +1,52 @@
-name: Publish npm 1.0.1
+name: Publish npm 2.0.0
 on:
+  workflow_run:
+    workflows: [Universal API adapters verification]
+    types: [completed]
+    branches: [main]
   workflow_dispatch:
     inputs:
       confirm:
-        description: "Type PUBLISH-1.0.1 to explicitly authorize public npm publication"
+        description: "Type PUBLISH-2.0.0 to explicitly authorize public npm publication"
         required: true
         type: string
 permissions:
   contents: read
+  actions: read
   id-token: write
 concurrency:
-  group: npm-release-v1.0.1
+  group: npm-release-v2.0.0
   cancel-in-progress: false
 jobs:
+  release-authorization:
+    if: >-
+      ${{ (github.event_name == 'workflow_dispatch' && inputs.confirm == 'PUBLISH-2.0.0') ||
+      (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.head_sha == github.sha) }}
+    runs-on: ubuntu-latest
+    outputs:
+      permitted: ${{ steps.gate.outputs.permitted }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Require explicit one-time release authorization
+        id: gate
+        shell: bash
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
+            echo "permitted=true" >> "$GITHUB_OUTPUT"
+          elif [ -f .github/release-authorizations/v2.0.0-approved.txt ] && [ "$(cat .github/release-authorizations/v2.0.0-approved.txt)" = "PUBLISH-2.0.0" ]; then
+            echo "permitted=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "permitted=false" >> "$GITHUB_OUTPUT"
+            echo "No release authorization for this commit; publish skipped."
+          fi
   publish:
-    if: ${{ inputs.confirm == 'PUBLISH-1.0.1' }}
+    needs: release-authorization
+    if: ${{ needs.release-authorization.outputs.permitted == 'true' }}
     runs-on: ubuntu-latest
     environment: npm-publish
     steps:
-      - name: Require public GitHub repository and official tag version
+      - name: Require approved main branch and public repository
         env:
           REPOSITORY_PRIVATE: ${{ github.event.repository.private }}
           REF_NAME: ${{ github.ref_name }}
@@ -28,19 +56,19 @@ jobs:
           test "$REF_TYPE" = "branch" || { echo "Run only from main"; exit 1; }
           test "$REF_NAME" = "main" || { echo "Run only from main"; exit 1; }
       - name: Checkout source
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - name: Set up supported Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
           node-version: "24.11.1"
           registry-url: https://registry.npmjs.org
           cache: npm
       - name: Check release metadata and install
         run: |
-          node -e 'const p=require("./package.json");if(p.name!=="cucumber-playwright-api-html-report"||p.version!=="1.0.1")process.exit(1)'
+          node -e 'const p=require("./package.json");if(p.name!=="cucumber-playwright-api-html-report"||p.version!=="2.0.0")process.exit(1)'
           npm ci
-          if npm view cucumber-playwright-api-html-report@1.0.1 version --registry=https://registry.npmjs.org --prefer-online >/dev/null 2>&1; then
-            echo "Version 1.0.1 already exists on npm and cannot be republished."
+          if npm view cucumber-playwright-api-html-report@2.0.0 version --registry=https://registry.npmjs.org --prefer-online >/dev/null 2>&1; then
+            echo "Version 2.0.0 already exists on npm and cannot be republished."
             exit 1
           fi
       - name: Install browser runtimes for regression examples
@@ -59,6 +87,16 @@ jobs:
           NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
           test -n "$NPM_TOKEN" || { echo "BLOCKED: set NPM_TOKEN secret in npm-publish environment or configure trusted publishing"; exit 1; }
+      - name: Require complete compatibility verification for this exact commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          run_id=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/universal-api-verification.yml/runs?head_sha=$GITHUB_SHA&status=completed&per_page=100" --jq '[.workflow_runs[] | select(.conclusion == "success")][0].id // empty')
+          test -n "$run_id" || { echo "BLOCKED: run the complete compatibility workflow successfully on this exact main commit first"; exit 1; }
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id/jobs?per_page=100" --jq '.jobs' > "$RUNNER_TEMP/release-checks.json"
+          node -e 'const jobs=require(process.argv[1]);if(jobs.length!==55||jobs.some(j=>j.conclusion!=="success"))process.exit(1)' "$RUNNER_TEMP/release-checks.json"
       - name: Publish npm release with provenance
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
@@ -69,12 +107,12 @@ jobs:
           set -euo pipefail
           confirmed=0
           for attempt in $(seq 1 24); do
-            if npm view cucumber-playwright-api-html-report@1.0.1 version --registry=https://registry.npmjs.org --prefer-online 2>/dev/null | grep -qx '1.0.1'; then
+            if npm view cucumber-playwright-api-html-report@2.0.0 version --registry=https://registry.npmjs.org --prefer-online 2>/dev/null | grep -qx '2.0.0'; then
               confirmed=1
               break
             fi
-            echo "npm registry processing v1.0.1 ($attempt/24)"
+            echo "npm registry processing v2.0.0 ($attempt/24)"
             sleep 10
           done
           test "$confirmed" -eq 1 || { echo "Published package has not propagated to registry"; exit 1; }
-          npm view cucumber-playwright-api-html-report@1.0.1 dist.tarball --registry=https://registry.npmjs.org --prefer-online
+          npm view cucumber-playwright-api-html-report@2.0.0 dist.tarball --registry=https://registry.npmjs.org --prefer-online

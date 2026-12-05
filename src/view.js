@@ -48,11 +48,25 @@ const calls = data.scenarios.flatMap((s) =>
   ),
 );
 const failedStatus = (s) => s !== "PASSED" && s !== "SKIPPED";
+const publicSpanFailure = (st) =>
+  st.substeps?.some(
+    (child) => child.status === "FAILED" || publicSpanFailure(child),
+  );
 const failedScenario = (s) =>
   s.attempts.some(
-    (a) => failedStatus(a.status) || a.calls.some((c) => c.error),
+    (a) =>
+      failedStatus(a.status) ||
+      a.calls.some((c) => c.error) ||
+      a.assertions.some((v) => !v.passed) ||
+      a.steps.some(publicSpanFailure),
   );
-const runFailures = data.runHooks.filter((h) => failedStatus(h.status));
+const runFailures = data.runHooks.filter(
+  (h) =>
+    failedStatus(h.status) ||
+    h.assertions.some((v) => !v.passed) ||
+    h.calls.some((c) => c.error) ||
+    publicSpanFailure(h),
+);
 let view = "dashboard",
   page = 0,
   returnFocus,
@@ -428,7 +442,7 @@ function render() {
   $("statusLabel").hidden = view === "features";
   $("viewNote").textContent =
     view === "failed"
-      ? "Scenarios with failed or other actionable attempts, including retries that later passed. Step, hook and transport failures retain their own scope."
+      ? "Observed failed attempts, requests, assertions and public SDK spans, including handled failures and retries that later passed. Native final outcomes remain unchanged."
       : "Only executed scenarios are counted. Expand a scenario to inspect ordered Given/When/Then steps, Background and Before/After hooks. Captured requests appear under their owning step or hook.";
   const http = $("httpFilter").value;
   if (view === "features")
@@ -483,6 +497,7 @@ function render() {
       d.append(
         el("strong", "Run hook: " + h.text + " · " + h.status),
         el("p", h.error ?? "Result incomplete"),
+        runHookDetails(h),
       );
       $("records").prepend(d);
     }
@@ -695,6 +710,14 @@ function scenarioDetails(parent, s, failed = false) {
         "body-state",
       ),
     );
+    if (a.nativeStatus)
+      content.append(
+        el(
+          "p",
+          "Public native attempt outcome: " + a.nativeStatus,
+          "scope-note",
+        ),
+      );
     if (a.warnings.length)
       content.append(el("p", a.warnings.join(" · "), "scope-note"));
     for (const step of a.steps) content.append(stepDetails(s, a, step));
@@ -708,6 +731,7 @@ function scenarioDetails(parent, s, failed = false) {
       for (const c of unscoped) content.append(callLink(s, a, c));
     }
   };
+  if (s.attempts.length > 1) parent.append(retryComparison(s));
   select.onchange = () => {
     fill();
     attemptDetails.open = true;
@@ -765,6 +789,28 @@ function stepDetails(s, a, st) {
     summary.append(el("span", "API ×" + st.calls.length, "api-indicator"));
   d.append(summary);
   const p = el("div", undefined, "step-content");
+  if (st.substeps?.length) {
+    const spans = el("details", undefined, "native-substeps");
+    spans.append(
+      el(
+        "summary",
+        "Public SDK assertion and operation spans (" + st.substeps.length + ")",
+      ),
+    );
+    spans.addEventListener("toggle", () => {
+      if (!spans.open || spans.dataset.loaded) return;
+      spans.dataset.loaded = "true";
+      spans.append(
+        el(
+          "p",
+          "Public runner spans preserve actual nested outcomes. API call counts are not duplicated. Unsupported assertion operands remain unavailable; captured values stay with their directly recorded owner.",
+          "scope-note",
+        ),
+      );
+      for (const child of st.substeps) spans.append(stepDetails(s, a, child));
+    });
+    p.append(spans);
+  }
   if (st.error) p.append(el("div", st.error, "scope-error"));
   if (st.status === "SKIPPED") {
     p.append(
@@ -791,8 +837,7 @@ function stepDetails(s, a, st) {
           st.sourceFile +
           ":" +
           (st.sourceLine ?? "?") +
-          " · feature line " +
-          (st.line ?? "?"),
+          (st.line ? " · feature line " + st.line : ""),
         "definition",
       ),
     );
@@ -942,16 +987,25 @@ function openCall(x, source) {
   }
   const request = $("requestPanel");
   request.replaceChildren();
-  const curl = buildCurl(x.c),
-    curlButton = btn(
-      "Copy as cURL",
-      () => copy(curlButton, curl.command),
-      "copy-btn curl-btn",
-    );
+  let curl = buildCurl(x.c);
+  const curlShell = el("select");
+  curlShell.setAttribute("aria-label", "cURL shell");
+  curlShell.append(
+    new Option("POSIX shell (bash/zsh)", "posix"),
+    new Option("PowerShell (curl.exe)", "powershell"),
+  );
+  const curlButton = btn(
+    "Copy as cURL",
+    () => copy(curlButton, curl.command),
+    "copy-btn curl-btn",
+  );
   curlButton.id = "copyCurl";
   addCopyIcon(curlButton);
   curlButton.disabled = !curl.command;
-  request.append(curlButton);
+  request.append(curlShell, curlButton);
+  curlShell.onchange = () => {
+    curl = buildCurl(x.c, curlShell.value);
+  };
   if (curl.warnings.length)
     request.append(
       el("p", "cURL note: " + curl.warnings.join("; ") + ".", "curl-warning"),
@@ -996,6 +1050,40 @@ function openCall(x, source) {
   section(request, "API Name", requestName);
   section(request, "Endpoint", x.c.url);
   section(request, "Method", x.c.method);
+  const identifierHeaders = (h) =>
+    h && typeof h === "object"
+      ? Object.fromEntries(
+          Object.entries(h).filter(([name]) =>
+            /request.?id|correlation|traceparent|tracestate|trace.?id|x-b3/i.test(
+              name,
+            ),
+          ),
+        )
+      : {};
+  section(
+    request,
+    "Observed request / trace / correlation identifiers",
+    {
+      reporterCaptureId: x.c.id,
+      request: identifierHeaders(x.c.request.headers),
+      response: identifierHeaders(x.c.response.headers),
+    },
+    true,
+  );
+  section(request, "Execution context", {
+    captureId: x.c.id,
+    scenario: x.s.name,
+    attempt: x.a.number,
+    step: x.step?.text ?? "No named-step association",
+    started: x.c.started ? new Date(x.c.started).toISOString() : "Unavailable",
+    completed: x.c.completed
+      ? new Date(x.c.completed).toISOString()
+      : "Unavailable",
+    requestSource: x.c.request.source,
+    options: x.c.request.options,
+    warnings: x.c.request.warnings ?? [],
+  });
+  section(request, "Query parameters", x.c.query, true);
   const reqHeaders = x.c.request.headers;
   section(
     request,
@@ -1008,29 +1096,8 @@ function openCall(x, source) {
         ? "No request headers"
         : "",
   );
-  const renderBody = (parent, value, isRequest) => {
-    const state = value?.state ?? "unavailable",
-      prefix = isRequest ? "request" : "response";
-    if (
-      value?.value !== undefined &&
-      !(value.value === "" && /empty/.test(state))
-    )
-      section(parent, "Body", value.value, true);
-    else
-      section(
-        parent,
-        "Body",
-        "",
-        false,
-        /empty/.test(state)
-          ? "No " + prefix + " body"
-          : /unavailable/.test(state)
-            ? isRequest && x.c.request.encoding === "none"
-              ? "No request body"
-              : (isRequest ? "Request" : "Response") + " body not captured"
-            : state,
-      );
-  };
+  const renderBody = (parent, value, isRequest) =>
+    renderPayload(parent, value, section, isRequest);
   renderBody(request, x.c.request.body, true);
   const response = $("responsePanel");
   response.replaceChildren();
@@ -1058,6 +1125,15 @@ function openCall(x, source) {
         ? "No response headers"
         : "",
   );
+  section(response, "Returned response URL", x.c.response.url ?? "Unavailable");
+  if (x.c.response.headersArray)
+    section(
+      response,
+      "Response header entries (duplicates preserved)",
+      x.c.response.headersArray,
+      true,
+    );
+  section(response, "Failure classification", classifyCall(x));
   renderBody(response, x.c.response.body, false);
   const assertions = $("assertionsPanel");
   assertions.replaceChildren();
@@ -1111,6 +1187,7 @@ function openCall(x, source) {
             "assertion-step-error",
           ),
         );
+      name.append(differenceDisclosure(a.expected, a.actual));
       tr.append(name, expected, actual, result);
       rows.append(tr);
     }
@@ -1190,6 +1267,19 @@ $("theme").onclick = () => {
     /* The control remains usable without persistence. */
   }
 };
+function runHookDetails(hook) {
+  return stepDetails(
+    { id: hook.id, name: hook.text, featureId: "run-scope", attempts: [] },
+    {
+      id: hook.id,
+      number: 0,
+      steps: [hook],
+      calls: hook.calls,
+      assertions: hook.assertions,
+    },
+    hook,
+  );
+}
 for (const hook of data.runHooks) {
   const box = el("div", undefined, "scope-note");
   box.append(
@@ -1200,6 +1290,9 @@ for (const hook of data.runHooks) {
     ),
   );
   if (hook.error) box.append(el("p", hook.error));
+  if (hook.calls.length || hook.assertions.length) {
+    box.append(runHookDetails(hook));
+  }
   $("runHooks").append(box);
 }
 if (!data.runHooks.length)

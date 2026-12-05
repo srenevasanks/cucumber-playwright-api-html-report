@@ -141,7 +141,7 @@ async function main() {
             ).value,
             value,
           );
-      const payloadIndex = curl.argv.indexOf("--data");
+      const payloadIndex = curl.argv.indexOf("--data-raw");
       if (payloadIndex >= 0) {
         const body =
           postman.body.mode === "urlencoded"
@@ -149,7 +149,12 @@ async function main() {
                 postman.body.urlencoded.map((p) => [p.key, p.value]),
               ).toString()
             : (postman.body.raw ?? "");
-        assert.equal(body, curl.argv[payloadIndex + 1]);
+        if (postman.body.mode === "urlencoded")
+          assert.deepEqual(
+            [...new URLSearchParams(body)],
+            [...new URLSearchParams(curl.argv[payloadIndex + 1])],
+          );
+        else assert.equal(body, curl.argv[payloadIndex + 1]);
       }
       const replay = await new Promise((resolve, reject) =>
         execFile(
@@ -207,7 +212,7 @@ async function main() {
           ].includes(key)
         )
           assert.equal(replay.headers[key], value);
-      const dataIndex = curl.argv.indexOf("--data");
+      const dataIndex = curl.argv.indexOf("--data-raw");
       if (dataIndex >= 0) assert.equal(replay.body, curl.argv[dataIndex + 1]);
       checks.push({
         method,

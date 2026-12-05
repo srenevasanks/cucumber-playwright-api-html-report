@@ -1,69 +1,105 @@
-# Cucumber Playwright API HTML Report
+# Playwright API HTML Report
 
-A single, self-contained HTML report for **API automation using Cucumber.js and Playwright**. Review features, scenarios, steps, HTTP requests, responses, assertions and failures in one place.
+One **self-contained HTML report** for API automation using Cucumber.js,
+Playwright Test, or Playwright-BDD. Investigate an entire test execution
+without switching between reports, logs, and individual API requests.
 
-[View npm package](https://www.npmjs.com/package/cucumber-playwright-api-html-report) · [Download sample HTML](https://raw.githubusercontent.com/srenevasanks/cucumber-playwright-api-html-report/main/docs/sample-report.html)
+**One execution. One HTML report. Complete available API evidence.**
 
-## See the report
+[View sample report](https://raw.githubusercontent.com/srenevasanks/cucumber-playwright-api-html-report/6c5681ff04434c4769228f1108fb8206a79bfd5f/docs/sample-report.html) ·
+[Verified compatibility](https://github.com/srenevasanks/cucumber-playwright-api-html-report/blob/main/docs/development/VERIFICATION.md)
 
-**Dashboard**
+## Report screenshots
 
-![Execution dashboard](https://raw.githubusercontent.com/srenevasanks/cucumber-playwright-api-html-report/main/docs/images/dashboard.png)
+**Dashboard — execution summary, API statistics, and timeline**
 
-**Request and response**
+![Execution dashboard](https://raw.githubusercontent.com/srenevasanks/cucumber-playwright-api-html-report/6c5681ff04434c4769228f1108fb8206a79bfd5f/docs/images/dashboard.png)
 
-![Request details](https://raw.githubusercontent.com/srenevasanks/cucumber-playwright-api-html-report/main/docs/images/request.png)
+**Failures — find failed scenarios, steps, hooks, and assertions**
 
-![Response details](https://raw.githubusercontent.com/srenevasanks/cucumber-playwright-api-html-report/main/docs/images/response.png)
+![Failure investigation](https://raw.githubusercontent.com/srenevasanks/cucumber-playwright-api-html-report/6c5681ff04434c4769228f1108fb8206a79bfd5f/docs/images/failed.png)
 
-**Assertions**
+**API details — inspect the request, response, and linked assertions**
 
-![Assertion evidence](https://raw.githubusercontent.com/srenevasanks/cucumber-playwright-api-html-report/main/docs/images/assertions.png)
+![Request, response, and assertion details](https://raw.githubusercontent.com/srenevasanks/cucumber-playwright-api-html-report/6c5681ff04434c4769228f1108fb8206a79bfd5f/docs/images/request-details.png)
 
-[Download the sample report](https://raw.githubusercontent.com/srenevasanks/cucumber-playwright-api-html-report/main/docs/sample-report.html) and open it locally in a browser. It contains synthetic API test data and requires no server.
+[Download the sample HTML report](https://raw.githubusercontent.com/srenevasanks/cucumber-playwright-api-html-report/6c5681ff04434c4769228f1108fb8206a79bfd5f/docs/sample-report.html)
+and open it directly in your browser. It uses demonstration data and works
+offline.
 
-## Compatibility — read before installing
+## What you can investigate
 
-**Currently supported and tested:** Cucumber.js **13.3.x** running Playwright **1.65.x APIRequestContext** tests, on Node.js **24.11+ (24.x)**, with JavaScript or TypeScript. CommonJS and ESM support files are supported within this tested setup.
+- **Dashboard:** Scenario and assertion results, HTTP statuses, response
+  times, execution timeline, and slow requests.
+- **Features and Scenarios:** Every executed step and hook, multiple API
+  calls, actual results, and execution order.
+- **Failed:** Failed scenarios and attempts, failed assertions, and
+  relevant request/response evidence.
+- **Request / Response / Assertions:** HTTP method, URL, headers, body,
+  status, duration, assertion values, and Copy as cURL.
+- **Retries:** Keep every attempt and compare request, response, and
+  assertion differences.
+- **Response formats:** JSON, XML, HTML, text, CSV, and supported binary
+  files, with appropriate viewing or download controls.
+- **Hooks and parallel tests:** View available test, worker, and global
+  evidence under the correct execution scope.
 
-**Not currently supported:** `playwright-bdd` (including 9.2.x), Playwright Test runner-only projects, Playwright **1.56.x**, and older Cucumber.js versions. This package cannot be safely added to those projects without a separately developed and verified adapter. **Do not run automatic setup on an unsupported framework.**
+The report distinguishes an expected HTTP 4xx/5xx response from a failed
+test or assertion. It never fabricates unavailable evidence.
 
-This is a Cucumber.js reporter, **not** a universal reporter for every framework that uses `.feature` files. We are working to extend compatibility; no framework upgrades should be performed solely to install this reporter.
+### Previous page / Next page
 
-## Install and run (supported frameworks)
+The **Features**, **Scenarios**, and **Failed** views show up to 100 matching
+records per page. Use **Next page** and **Previous page** to navigate.
+Search and filters work across all matching records and return you to page
+one. Pagination does not create extra HTML reports.
 
-In an existing compatible Cucumber.js + Playwright API project:
+## Install and run
+
+In an existing **compatible** Playwright API automation project:
 
 ```bash
-npm install --save-dev cucumber-playwright-api-html-report
+npm install --save-dev cucumber-playwright-api-html-report@2.0.0
 npx cucumber-playwright-api-html-report setup --dry-run
 npx cucumber-playwright-api-html-report setup
-npx cucumber-js --tags "@regression"
 ```
 
-The dry run shows proposed integration changes. The setup command requires approval, automatically applies supported configuration/import changes, and keeps backups for rollback. **Installing the package alone does not capture HTTP requests.** You do not need to add reporter logging to individual test steps.
+Review and approve the proposed setup changes. Then run your **existing
+test command**. For example:
 
-Open the generated report in `reports/`. **One Cucumber execution produces one consolidated HTML report**, with scenarios, steps, request/response details and available assertion evidence. Separate executions may produce their own historical reports.
+```bash
+# Cucumber.js
+npx cucumber-js
 
-To undo approved setup changes:
+# Playwright Test
+npx playwright test
+
+# Playwright-BDD (generate specifications first)
+npx bddgen
+npx playwright test
+```
+
+Open the resulting HTML file in `reports/`. The reporter produces one
+consolidated current HTML file per execution, including hooks and retries.
+Existing reporters remain configured.
+
+To reverse the setup changes:
 
 ```bash
 npx cucumber-playwright-api-html-report rollback
 ```
 
-## What the report includes
+## Compatibility and capture settings
 
-- Cucumber feature, scenario, step, hook, retry and failure results.
-- Actual captured Playwright API requests, responses and HTTP status codes.
-- Supported real assertion evidence and links to related requests.
-- Request/Response/Assertions viewer, sanitized Copy as cURL and light/dark themes.
-- A self-contained, offline HTML file; no extra report files per scenario.
+Supports **verified combinations** of Cucumber.js, Playwright Test,
+Playwright-BDD, JavaScript/TypeScript, and CommonJS/ESM on Windows, Linux,
+and macOS. Compatibility is not guaranteed for every version or custom
+framework architecture.
 
-Unsupported assertion patterns retain their native test outcome but may not expose individual expected/actual values. API activity in global `BeforeAll`/`AfterAll` hooks is not automatically captured.
-
-## Privacy
-
-Sensitive credentials, tokens and configured secrets are redacted from captured evidence. Always review generated reports before sharing real API payloads. The bundled sample uses synthetic data.
+See the [tested compatibility matrix](https://github.com/srenevasanks/cucumber-playwright-api-html-report/blob/main/docs/development/VERIFICATION.md)
+and [capture settings, limits, and privacy options](https://github.com/srenevasanks/cucumber-playwright-api-html-report/blob/main/docs/capture.md).
+Unsupported configurations are reported instead of silently modifying
+your framework.
 
 ## License
 

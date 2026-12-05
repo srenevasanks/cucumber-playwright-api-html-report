@@ -288,7 +288,17 @@ async function browserCheck(report, m, installed) {
         await page.locator("#requestTab").click();
         assert.deepEqual(
           await page.locator("#requestPanel h3").allTextContents(),
-          ["API Name", "Endpoint", "Method", "Headers", "Body"],
+          [
+            "API Name",
+            "Endpoint",
+            "Method",
+            "Observed request / trace / correlation identifiers",
+            "Execution context",
+            "Query parameters",
+            "Headers",
+            "Body",
+            ...(c.request.body.value !== undefined ? ["Raw content"] : []),
+          ],
         );
         await page.locator("#copyCurl").click();
         await page.waitForFunction(

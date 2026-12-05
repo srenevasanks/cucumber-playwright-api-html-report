@@ -2,17 +2,32 @@ import fs from "node:fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import type { CaptureOptions } from "./safety.js";
+import { initializeHookScope } from "./hook-scope.js";
 function coordinates() {
   const directory = path.resolve(process.cwd(), ".cucumber-api-report");
   if (fs.existsSync(directory) && fs.lstatSync(directory).isSymbolicLink())
     throw Error("Automatic capture state must not be a symbolic link");
+  const supplied = process.env.CUCUMBER_API_REPORT_SETTINGS;
+  if (
+    supplied &&
+    (path.dirname(path.resolve(supplied)) !== directory ||
+      !/^runtime-[\w-]+\.json$/.test(path.basename(supplied)))
+  )
+    throw Error(
+      "Automatic capture settings must stay inside the private state directory",
+    );
   return {
     directory,
-    file: path.join(directory, "runtime-" + process.pid + ".json"),
+    file:
+      process.env.CUCUMBER_API_REPORT_SETTINGS ??
+      path.join(directory, "runtime-" + process.pid + ".json"),
   };
 }
 export function writeAutomaticOptions(options: CaptureOptions): void {
-  const { directory, file } = coordinates();
+  initializeHookScope(options, true);
+  const { directory } = coordinates();
+  const file = path.join(directory, "runtime-" + randomUUID() + ".json");
+  process.env.CUCUMBER_API_REPORT_SETTINGS = file;
   fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
   const temporary = path.join(
     directory,

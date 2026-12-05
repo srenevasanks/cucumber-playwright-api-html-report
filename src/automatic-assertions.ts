@@ -1,20 +1,67 @@
 import type { APIResponse } from "playwright";
 import { automaticRecorder } from "./auto-runtime.js";
+import { currentRecorderScope, evidenceOwner } from "./runtime-scope.js";
 type Origin = { response: APIResponse; path: string };
 const origins = new WeakMap<object, Origin>();
-/** Keep the real parsed object and response identity; no proxies or payload mutation. */
+/** Preserve the actual DOMParser instance, document and response; never infer from text equality. */
+export async function readXml<
+  P extends { parseFromString(...args: any[]): any },
+>(
+  parser: P,
+  response: APIResponse,
+  mime: () => unknown,
+): Promise<ReturnType<P["parseFromString"]>> {
+  const method = parser.parseFromString;
+  const value = Reflect.apply(method, parser, [await response.text(), mime()]);
+  const active = automaticRecorder();
+  if (value && typeof value === "object" && active?.idFor(response)) {
+    origins.set(value, { response, path: "" });
+
+    const visit = (node: any, depth: number) => {
+      if (!node || depth > active.observationDepth) return;
+      if (
+        typeof node.nodeName === "string" &&
+        typeof node.textContent === "string"
+      )
+        active.observeSensitive(node.textContent, node.nodeName);
+      for (const attr of Array.from(node.attributes ?? []) as any[])
+        active.observeSensitive(attr.value, attr.name);
+      for (const child of Array.from(node.childNodes ?? []))
+        visit(child, depth + 1);
+    };
+    visit(value, 0);
+  }
+  return value;
+}
+/** Keep actual parsed objects/byte buffers and response identity; never match payload equality. */
+export function readBody<T extends { body(): any }>(
+  response: T,
+): ReturnType<T["body"]> {
+  const result = response.body(),
+    active = automaticRecorder();
+  if (!active?.idFor(response as unknown as APIResponse)) return result;
+  return result.then((value: unknown) => {
+    if (value && typeof value === "object")
+      origins.set(value, {
+        response: response as unknown as APIResponse,
+        path: "$bytes",
+      });
+    return value;
+  });
+}
 export function readJson<T extends { json(): any }>(
   response: T,
 ): ReturnType<T["json"]> {
-  const result = response.json();
-  const active = automaticRecorder();
+  const result = response.json(),
+    active = automaticRecorder();
   if (!active?.idFor(response as unknown as APIResponse)) return result;
   return result.then((value: unknown) => {
     active.observeSensitive(value);
     const visit = (node: unknown, path: string, depth: number) => {
-      if (!node || typeof node !== "object" || depth > 12) return;
+      if (!node || typeof node !== "object" || depth > active.observationDepth)
+        return;
       origins.set(node, { response: response as unknown as APIResponse, path });
-      for (const [key, child] of Object.entries(node).slice(0, 100))
+      for (const [key, child] of Object.entries(node))
         visit(
           child,
           path + (Array.isArray(node) ? "[" + key + "]" : "." + key),
@@ -34,8 +81,10 @@ export function assertion<R, A, E, T>(
   invoke: (actual: Awaited<A>, expected: E) => T,
   description: string,
   asyncActual = false,
+  soft = false,
 ): any {
-  const active = automaticRecorder();
+  const scope = currentRecorderScope();
+  let active = scope?.recorder;
   let response: APIResponse | undefined;
   let subject = path;
   if (root && typeof root === "object") {
@@ -47,16 +96,36 @@ export function assertion<R, A, E, T>(
       if (origin) subject = origin.path + path.replace(/^\$/, "");
     }
   }
+  if (active && !scope?.asyncSafe) {
+    const owner = response
+      ? evidenceOwner(response)
+      : root && typeof root === "object"
+        ? evidenceOwner(root)
+        : undefined;
+    if (owner !== active) active = undefined;
+  }
   const finish = (actual: Awaited<A>) => {
     const wanted = expected();
-    const record = (passed: boolean) =>
+    const record = (passed: boolean, nativeFailure = false) =>
       active?.recordAssertion(
         response,
-        { description, subject, actual, expected: wanted },
+        { description, subject, actual, expected: wanted, nativeFailure },
         passed,
       );
+    const before = soft ? active?.assertionErrorCount() : undefined;
     try {
       const result = invoke(actual, wanted);
+      if (soft) {
+        if (result && typeof (result as any).then === "function") {
+          active?.unavailable("async-soft-assertion");
+          return result;
+        }
+        const after = active?.assertionErrorCount();
+        if (before !== undefined && after !== undefined && after >= before)
+          record(after === before, after > before);
+        else active?.unavailable("soft-assertion-outcome-unavailable");
+        return result;
+      }
       if (result && typeof (result as any).then === "function")
         return (result as any).then(
           (value: unknown) => {
@@ -71,7 +140,13 @@ export function assertion<R, A, E, T>(
       record(true);
       return result;
     } catch (error) {
-      record(false);
+      if (!soft || before !== undefined) {
+        const after = soft ? active?.assertionErrorCount() : undefined;
+        record(
+          false,
+          soft && before !== undefined && after !== undefined && after > before,
+        );
+      } else active?.unavailable("soft-assertion-outcome-unavailable");
       throw error;
     }
   };

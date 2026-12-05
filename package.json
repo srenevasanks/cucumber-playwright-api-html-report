@@ -1,11 +1,11 @@
 {
   "name": "cucumber-playwright-api-html-report",
-  "version": "1.0.1",
-  "description": "Standalone Cucumber.js and Playwright API automation HTML reporter",
+  "version": "2.0.0",
+  "description": "Offline API evidence reports for Cucumber.js, Playwright Test and Playwright-BDD",
   "type": "module",
   "license": "MIT",
   "engines": {
-    "node": ">=24.11 <25"
+    "node": "^22.12.0 || ^24.0.0"
   },
   "main": "dist/formatter.js",
   "types": "dist/formatter.d.ts",
@@ -68,6 +68,31 @@
       "types": "./dist/automatic-assertions.d.ts",
       "import": "./dist/automatic-assertions.js",
       "require": "./dist/automatic-assertions.cjs"
+    },
+    "./playwright-reporter": {
+      "types": "./dist/playwright-reporter.d.ts",
+      "import": "./dist/playwright-reporter.js",
+      "require": "./dist/playwright-reporter.cjs"
+    },
+    "./playwright-config": {
+      "types": "./dist/playwright-config.d.ts",
+      "import": "./dist/playwright-config.js",
+      "require": "./dist/playwright-config.cjs"
+    },
+    "./playwright-bdd": {
+      "types": "./dist/playwright-bdd-adapter.d.ts",
+      "import": "./dist/playwright-bdd-adapter.js",
+      "require": "./dist/playwright-bdd-adapter.cjs"
+    },
+    "./cucumber-formatter": {
+      "types": "./dist/cucumber-formatter.d.ts",
+      "import": "./dist/cucumber-formatter.js",
+      "require": "./dist/cucumber-formatter.cjs"
+    },
+    "./execution-scope": {
+      "types": "./dist/execution-scope.d.ts",
+      "import": "./dist/execution-scope.js",
+      "require": "./dist/execution-scope.cjs"
     }
   },
   "files": [
@@ -75,13 +100,15 @@
     "README.md",
     "CHANGELOG.md",
     "LICENSE",
-    "SECURITY.md"
+    "SECURITY.md",
+    "docs/capture.md"
   ],
   "peerDependencies": {
-    "@cucumber/cucumber": ">=13.3.0 <13.4",
-    "playwright": ">=1.65.1 <1.66",
-    "playwright-core": ">=1.65.1 <1.66",
-    "@playwright/test": ">=1.65.1 <1.66"
+    "@cucumber/cucumber": ">=12.2.0 <14",
+    "@playwright/test": ">=1.56.1 <1.66",
+    "playwright": ">=1.56.1 <1.66",
+    "playwright-bdd": ">=8.4.1 <10",
+    "playwright-core": ">=1.56.1 <1.66"
   },
   "peerDependenciesMeta": {
     "playwright": {
@@ -92,17 +119,26 @@
     },
     "@playwright/test": {
       "optional": true
+    },
+    "@cucumber/cucumber": {
+      "optional": true
+    },
+    "playwright-bdd": {
+      "optional": true
     }
   },
   "dependencies": {
     "@cucumber/messages": "34.2.1",
-    "typescript": "6.0.3"
+    "typescript": "6.0.3",
+    "yaml": "2.9.1"
   },
   "devDependencies": {
     "@cucumber/cucumber": "13.3.0",
+    "@playwright/test": "^1.65.1",
     "@types/node": "^24.0.0",
     "eslint": "^10.0.0",
     "playwright": "1.65.1",
+    "playwright-bdd": "^9.2.1",
     "prettier": "^3.0.0",
     "typescript": "6.0.3",
     "typescript-eslint": "^8.0.0"
@@ -111,8 +147,8 @@
     "build": "tsc && node scripts/assets.cjs",
     "typecheck": "tsc --noEmit",
     "lint": "eslint src",
-    "format": "prettier --write src scripts tests examples *.json *.mjs *.md",
-    "format:check": "prettier --check src scripts tests examples *.json *.mjs *.md",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
     "test": "node tests/check.cjs",
     "demo": "node scripts/run.cjs normal",
     "diagnostic": "node scripts/run.cjs diagnostic",
@@ -144,7 +180,10 @@
     "html-report",
     "automation",
     "typescript",
-    "javascript"
+    "javascript",
+    "playwright-test",
+    "playwright-bdd",
+    "api-reporter"
   ],
   "publishConfig": {
     "access": "public"

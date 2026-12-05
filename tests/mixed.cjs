@@ -234,9 +234,10 @@ async function main() {
       const added = fs.readdirSync(target).filter((x) => !before.has(x));
       assert.equal(added.length, 1);
       const model = read(path.join(target, added[0]));
-      assert.equal(model.execution.expression, tags);
+      assert.equal(model.execution.expression, tags || null);
       assert(added[0].startsWith(expressionName(tags) + "_"));
-      assert.equal(model.title, expressionName(tags));
+      assert.equal(model.execution.name, expressionName(tags));
+      assert.equal(model.title, "Cucumber + Playwright API Report");
       if (tags === "@smoke") assert.equal(model.scenarios.length, 1);
       if (tags === "@regression and not @comprehensive") {
         assert.equal(model.scenarios.length, 0);
@@ -307,11 +308,9 @@ async function browserChecks(report, model, out) {
     const file = pathToFileURL(report).href,
       theme = page.locator("#theme");
     await page.goto(file);
-    assert.equal(await page.title(), model.execution.name);
-    assert.equal(
-      await page.locator("#reportTitle").innerText(),
-      model.execution.name,
-    );
+    assert.equal(model.title, "Cucumber + Playwright API Report");
+    assert.equal(await page.title(), model.title);
+    assert.equal(await page.locator("#reportTitle").innerText(), model.title);
     assert(
       (await page.locator("#executedTags").innerText()).includes(
         "@test and @cucumber and @regression",

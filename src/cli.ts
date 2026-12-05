@@ -8,7 +8,13 @@ import { spawnSync } from "node:child_process";
 import { createInterface } from "node:readline/promises";
 import ts from "typescript";
 import { transformAssertions } from "./assertion-transform.js";
+import {
+  transformExecutionScopes,
+  setScopeSourceFiles,
+} from "./execution-scope-transform.js";
+import { detectFramework, type Framework } from "./framework-detection.js";
 import { cleanupAutomaticOptions } from "./auto-options.js";
+import { structuredConfiguration } from "./structured-config.js";
 type Change = { file: string; before: string | null; after: string };
 type Entry = {
   file: string;
@@ -19,6 +25,8 @@ type Entry = {
 type State = {
   version: 1;
   integrationRevision?: number;
+  adapterSchema?: 1 | 2 | 3 | 4 | 5 | 6;
+  framework?: Framework;
   entries: Entry[];
   build: boolean;
   config: string;
@@ -55,7 +63,25 @@ function build(): void {
   );
   if (r.status !== 0) throw Error("Existing TypeScript build failed");
 }
+function validateBackups(state: State): void {
+  // Validate the whole restore set before approval output or the first write.
+  for (const e of state.entries)
+    if (e.backup) {
+      const file = path.resolve(stateDir, e.backup);
+      if (
+        !file.startsWith(stateDir + path.sep) ||
+        !fs.existsSync(file) ||
+        fs.lstatSync(file).isSymbolicLink() ||
+        !fs.realpathSync(file).startsWith(stateDir + path.sep) ||
+        hash(fs.readFileSync(file, "utf8")) !== e.before
+      )
+        throw Error(
+          "Backup integrity check failed. No files restored; existing source and backups retained.",
+        );
+    }
+}
 function restore(state: State): void {
+  validateBackups(state);
   for (const e of state.entries) {
     const f = path.join(root, e.file);
     if (e.backup)
@@ -91,7 +117,11 @@ function sources(dir: string, excluded: Set<string>): string[] {
   }
   return result;
 }
-function transform(file: string, text: string): string {
+function transform(
+  file: string,
+  text: string,
+  framework: Framework = "cucumber",
+): string {
   const sf = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
   if ((sf as any).parseDiagnostics.length)
     throw Error("Cannot safely parse " + relative(file));
@@ -100,31 +130,9 @@ function transform(file: string, text: string): string {
     playwright: "playwright",
     "playwright-core": "playwright-core",
     "@playwright/test": "playwright-test",
+    "playwright-bdd": "playwright-bdd",
   };
-  const registrations = new Set<string>(["setWorldConstructor"]);
-  function findImports(n: ts.Node): void {
-    if (
-      ts.isImportSpecifier(n) &&
-      (n.propertyName?.text ?? n.name.text) === "setWorldConstructor"
-    )
-      registrations.add(n.name.text);
-    ts.forEachChild(n, findImports);
-  }
-  findImports(sf);
-  let customWorld = false;
-  function findRegistration(n: ts.Node): void {
-    if (
-      ts.isCallExpression(n) &&
-      ((ts.isIdentifier(n.expression) &&
-        registrations.has(n.expression.text)) ||
-        (ts.isPropertyAccessExpression(n.expression) &&
-          n.expression.name.text === "setWorldConstructor"))
-    )
-      customWorld = true;
-    ts.forEachChild(n, findRegistration);
-  }
-  findRegistration(sf);
-  if (customWorld) map["@cucumber/cucumber"] = "cucumber";
+  if (framework === "cucumber") map["@cucumber/cucumber"] = "cucumber";
   function visit(n: ts.Node): void {
     let s: ts.Node | undefined;
     if (ts.isImportDeclaration(n) && !n.importClause?.isTypeOnly)
@@ -149,7 +157,9 @@ function transform(file: string, text: string): string {
   visit(sf);
   for (const e of edits.sort((a, b) => b.start - a.start))
     text = text.slice(0, e.start) + e.value + text.slice(e.end);
-  return transformAssertions(file, text);
+  return framework === "cucumber"
+    ? transformExecutionScopes(file, transformAssertions(file, text))
+    : transformAssertions(file, transformExecutionScopes(file, text));
 }
 async function approve(changes: Change[], doBuild: boolean): Promise<boolean> {
   console.log("Proposed automatic integration (business code is preserved):");
@@ -263,6 +273,7 @@ async function upgradeAssertions(previous: State): Promise<void> {
 async function setup(): Promise<void> {
   if (fs.existsSync(active)) {
     const state = JSON.parse(fs.readFileSync(active, "utf8")) as State;
+    validateBackups(state);
     for (const e of state.entries)
       if (
         !fs.existsSync(path.join(root, e.file)) ||
@@ -273,6 +284,16 @@ async function setup(): Promise<void> {
             e.file +
             ". Review before running setup/rollback.",
         );
+    if (state.adapterSchema !== 6 || !state.framework)
+      throw Error(
+        "Legacy integration must be rolled back before running setup for the new adapters. Original backups are retained; no files changed.",
+      );
+    const selected = args.indexOf("--framework");
+    if (selected >= 0 && args[selected + 1] !== state.framework)
+      throw Error(
+        "Changing frameworks requires rollback before setup; no files changed.",
+      );
+    detectFramework(root, state.framework, state.config);
     if (state.integrationRevision !== 2) {
       await upgradeAssertions(state);
       return;
@@ -285,14 +306,40 @@ async function setup(): Promise<void> {
     throw Error("Run setup in the automation project containing package.json");
   const pkg = JSON.parse(fs.readFileSync(packageFile, "utf8"));
   const requested = args.indexOf("--config");
-  const candidates = [
-    "cucumber.mjs",
-    "cucumber.cjs",
-    "cucumber.js",
-    "cucumber.mts",
-    "cucumber.cts",
-    "cucumber.ts",
-  ];
+  const frameworkArg = args.indexOf("--framework");
+  const { framework, version } = detectFramework(
+    root,
+    frameworkArg >= 0 ? args[frameworkArg + 1] : undefined,
+    requested >= 0 ? args[requested + 1] : undefined,
+  );
+  console.log(
+    "Detected " +
+      framework +
+      " " +
+      version +
+      "; existing dependencies will not be upgraded.",
+  );
+  const candidates =
+    framework !== "cucumber"
+      ? [
+          "playwright.config.ts",
+          "playwright.config.mts",
+          "playwright.config.cts",
+          "playwright.config.js",
+          "playwright.config.mjs",
+          "playwright.config.cjs",
+        ]
+      : [
+          "cucumber.mjs",
+          "cucumber.cjs",
+          "cucumber.js",
+          "cucumber.mts",
+          "cucumber.cts",
+          "cucumber.ts",
+          "cucumber.json",
+          "cucumber.yaml",
+          "cucumber.yml",
+        ];
   const configs = candidates.filter((n) => fs.existsSync(path.join(root, n)));
   if (requested < 0 && configs.length > 1)
     throw Error(
@@ -302,8 +349,13 @@ async function setup(): Promise<void> {
     requested >= 0
       ? relative(args[requested + 1])
       : (configs[0] ??
-        (pkg.type === "module" ? "cucumber.mjs" : "cucumber.cjs"));
-  if (!/\.[cm]?[jt]s$/.test(config))
+        (framework !== "cucumber"
+          ? "playwright.config." + (pkg.type === "module" ? "mjs" : "cjs")
+          : pkg.type === "module"
+            ? "cucumber.mjs"
+            : "cucumber.cjs"));
+  const structured = framework === "cucumber" && /\.(json|ya?ml)$/.test(config);
+  if (!/\.[cm]?[jt]s$/.test(config) && !structured)
     throw Error(
       "Only JavaScript/TypeScript Cucumber configuration is supported for safe wrapping",
     );
@@ -324,10 +376,15 @@ async function setup(): Promise<void> {
       excluded.add(path.resolve(parsed.options.outDir));
   }
   const changes: Change[] = [];
-  for (const file of sources(root, excluded)) {
+  const sourceFiles = sources(root, excluded);
+  setScopeSourceFiles(sourceFiles, framework === "cucumber");
+  for (const file of sourceFiles) {
     if (relative(file) === config) continue;
-    const before = fs.readFileSync(file, "utf8"),
-      after = transform(file, before);
+    const before = fs.readFileSync(file, "utf8");
+    // bddgen owns generated files and recreates them each execution.
+    if (framework === "playwright-bdd" && /^\/\/ Generated from:/.test(before))
+      continue;
+    const after = transform(file, before, framework);
     if (before !== after) changes.push({ file: relative(file), before, after });
   }
   if (!changes.length)
@@ -344,20 +401,44 @@ async function setup(): Promise<void> {
       ? { diagnosticErrorMessages: true }
       : {},
   );
-  const wrapper = esm
-    ? "import * as original from " +
-      JSON.stringify(importPath) +
-      ';\nimport {configurationProfiles} from "cucumber-playwright-api-html-report/auto-config";\nexport default async () => configurationProfiles(original, ' +
-      setupOptions +
-      ");\n"
-    : "const original=require(" +
-      JSON.stringify(importPath) +
-      ');\nconst {configurationProfiles}=require("cucumber-playwright-api-html-report/auto-config");\nmodule.exports={default:async () => configurationProfiles(original, ' +
-      setupOptions +
-      ")};\n";
+  const api = framework === "cucumber" ? "auto-config" : "playwright-config";
+  const wrapper = structured
+    ? structuredConfiguration(original ?? "{}", ext)
+    : framework === "cucumber"
+      ? esm
+        ? 'import {fileURLToPath} from "node:url";\nimport {configurationFile} from "cucumber-playwright-api-html-report/auto-config";\nexport default async () => configurationFile(fileURLToPath(new URL(' +
+          JSON.stringify(importPath) +
+          ", import.meta.url)), " +
+          setupOptions +
+          ");\n"
+        : 'const {configurationFile}=require("cucumber-playwright-api-html-report/auto-config");\nmodule.exports={default:async()=>configurationFile(require("node:path").resolve(__dirname,' +
+          JSON.stringify(importPath) +
+          ")," +
+          setupOptions +
+          ")};\n"
+      : esm
+        ? "export * from " +
+          JSON.stringify(importPath) +
+          ";\nimport original from " +
+          JSON.stringify(importPath) +
+          ';\nimport {withPlaywrightReport} from "cucumber-playwright-api-html-report/' +
+          api +
+          '";\nexport default withPlaywrightReport(original,new URL(import.meta.url));\n'
+        : "const original=require(" +
+          JSON.stringify(importPath) +
+          ');const {withPlaywrightReport}=require("cucumber-playwright-api-html-report/' +
+          api +
+          '");module.exports=original.default?{...original,default:withPlaywrightReport(original.default,__filename)}:withPlaywrightReport(original,__filename);\n';
   const defaultConfig = esm ? "export default {};\n" : "module.exports={};\n";
   changes.push(
-    { file: copy, before: null, after: original ?? defaultConfig },
+    {
+      file: copy,
+      before: null,
+      after:
+        framework === "playwright-bdd" && original
+          ? transform(copy, original, framework)
+          : (original ?? defaultConfig),
+    },
     { file: config, before: original, after: wrapper },
   );
   const ignoreBefore = fs.existsSync(path.join(root, ".gitignore"))
@@ -396,6 +477,8 @@ async function setup(): Promise<void> {
   const state: State = {
     version: 1,
     integrationRevision: 2,
+    adapterSchema: 6,
+    framework,
     entries: [],
     build: doBuild,
     config,
@@ -424,16 +507,38 @@ async function setup(): Promise<void> {
   try {
     for (const c of changes) fs.writeFileSync(path.join(root, c.file), c.after);
     if (doBuild) build();
-    const require = createRequire(packageFile);
-    const { loadConfiguration } = await import(
-      pathToFileURL(require.resolve("@cucumber/cucumber/api")).href
-    );
-    const resolved = await loadConfiguration({ file: config }, { cwd: root });
-    if (!resolved.runConfiguration)
-      throw Error("Cucumber configuration did not resolve");
+    if (framework === "cucumber") {
+      const require = createRequire(packageFile);
+      const { loadConfiguration } = await import(
+        pathToFileURL(require.resolve("@cucumber/cucumber/api")).href
+      );
+      const resolved = await loadConfiguration({ file: config }, { cwd: root });
+      if (!resolved.runConfiguration)
+        throw Error("Cucumber configuration did not resolve");
+    } else {
+      const require = createRequire(packageFile);
+      const validation = spawnSync(
+        process.execPath,
+        [
+          require.resolve("@playwright/test/cli"),
+          "test",
+          "--list",
+          "--reporter=list",
+          "--config",
+          config,
+        ],
+        { cwd: root, encoding: "utf8" },
+      );
+      if (validation.status !== 0)
+        throw Error(
+          "Native Playwright configuration/discovery validation failed; changes restored.\n" +
+            validation.stdout +
+            validation.stderr,
+        );
+    }
     fs.writeFileSync(active, JSON.stringify(state, null, 2));
     console.log(
-      "Automatic integration applied and configuration validated. Run your existing Cucumber command.",
+      "Automatic integration applied and configuration validated. Run your existing framework command.",
     );
   } catch (error) {
     restore(state);
@@ -448,6 +553,7 @@ async function rollback(): Promise<void> {
     return;
   }
   const state = JSON.parse(fs.readFileSync(active, "utf8")) as State;
+  validateBackups(state);
   for (const e of state.entries)
     if (
       !fs.existsSync(path.join(root, e.file)) ||
@@ -485,12 +591,15 @@ try {
     throw Error("Integration state directory must not be a symbolic link");
   if (args[0] === "setup" || args[0] === "rollback") {
     const [major, minor] = process.versions.node.split(".").map(Number);
-    if (major !== 24 || minor < 11)
-      throw Error("Supported runtime: Node.js >=24.11 <25");
+    if (!((major === 22 && minor >= 12) || major === 24))
+      throw Error("Supported LTS runtime: Node.js >=22.12 (22.x) or24.x");
     for (let i = 1; i < args.length; i++) {
       if (["--yes", "--dry-run"].includes(args[i])) continue;
       if (args[0] === "setup" && args[i] === "--diagnostic-errors") continue;
-      if (args[0] === "setup" && args[i] === "--config") {
+      if (
+        args[0] === "setup" &&
+        ["--config", "--framework"].includes(args[i])
+      ) {
         if (!args[i + 1] || args[i + 1].startsWith("--"))
           throw Error("--config requires a filename");
         i++;
@@ -503,7 +612,7 @@ try {
   else if (args[0] === "rollback") await rollback();
   else {
     console.log(
-      "Usage: cucumber-playwright-api-html-report setup [--dry-run] [--yes] [--config file] [--diagnostic-errors] | rollback [--dry-run] [--yes]",
+      "Usage: cucumber-playwright-api-html-report setup [--framework cucumber|playwright|playwright-bdd] [--dry-run] [--yes] [--config file] [--diagnostic-errors] | rollback [--dry-run] [--yes]",
     );
     if (args[0] && !["--help", "-h"].includes(args[0])) process.exitCode = 1;
   }

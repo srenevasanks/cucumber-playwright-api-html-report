@@ -6,6 +6,7 @@ const { run } = require("../scripts/run.cjs"),
 async function main() {
   const root = path.resolve(__dirname, ".."),
     directory = path.join(root, "reports");
+  fs.mkdirSync(directory, { recursive: true });
   let final;
   const { loadConfiguration } = await import("@cucumber/cucumber/api");
   const config = await loadConfiguration({}, { cwd: root });
@@ -107,11 +108,13 @@ async function main() {
     await page.goto(require("node:url").pathToFileURL(final).href);
     await page.locator("#scenariosNav").click();
     assert.equal(await page.locator(".scenario-card").count(), 4);
-    await page.locator(".scenario-summary").first().click();
-    await page
-      .locator(".execution-step")
+    const scenario = page.locator(".scenario-card").first();
+    await scenario.locator(".scenario-summary").click();
+    await scenario.locator(".scenario-content").waitFor({ state: "visible" });
+    await scenario
+      .locator(".attempt-details,.execution-step")
       .evaluateAll((ns) => ns.forEach((n) => (n.open = true)));
-    await page.locator(".step-requests .call-link").first().click();
+    await scenario.locator(".step-requests .call-link").first().click();
     await page.locator("#details").waitFor({ state: "visible" });
     await page.locator("#requestTab").click();
     await page.locator("#responseTab").click();
