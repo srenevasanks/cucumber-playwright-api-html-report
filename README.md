@@ -7,7 +7,7 @@ without switching between reports, logs, and individual API requests.
 **One execution. One HTML report. Complete available API evidence.**
 
 [View sample report](https://raw.githubusercontent.com/srenevasanks/cucumber-playwright-api-html-report/6c5681ff04434c4769228f1108fb8206a79bfd5f/docs/sample-report.html) ·
-[Verified compatibility](docs/development/VERIFICATION.md)
+[Verified compatibility](https://github.com/srenevasanks/cucumber-playwright-api-html-report/blob/main/docs/development/VERIFICATION.md)
 
 ## Report screenshots
 
@@ -96,8 +96,8 @@ Playwright-BDD, JavaScript/TypeScript, and CommonJS/ESM on Windows, Linux,
 and macOS. Compatibility is not guaranteed for every version or custom
 framework architecture.
 
-See the [tested compatibility matrix](docs/development/VERIFICATION.md)
-and [capture settings, limits, and privacy options](docs/capture.md).
+See the [tested compatibility matrix](https://github.com/srenevasanks/cucumber-playwright-api-html-report/blob/main/docs/development/VERIFICATION.md)
+and [capture settings, limits, and privacy options](https://github.com/srenevasanks/cucumber-playwright-api-html-report/blob/main/docs/capture.md).
 Unsupported configurations are reported instead of silently modifying
 your framework.
 
