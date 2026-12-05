@@ -1,5 +1,9 @@
 name: Publish npm 2.0.0
 on:
+  workflow_run:
+    workflows: [Universal API adapters verification]
+    types: [completed]
+    branches: [main]
   workflow_dispatch:
     inputs:
       confirm:
@@ -14,8 +18,31 @@ concurrency:
   group: npm-release-v2.0.0
   cancel-in-progress: false
 jobs:
+  release-authorization:
+    if: >-
+      ${{ (github.event_name == 'workflow_dispatch' && inputs.confirm == 'PUBLISH-2.0.0') ||
+      (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.head_sha == github.sha) }}
+    runs-on: ubuntu-latest
+    outputs:
+      permitted: ${{ steps.gate.outputs.permitted }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Require explicit one-time release authorization
+        id: gate
+        shell: bash
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
+            echo "permitted=true" >> "$GITHUB_OUTPUT"
+          elif [ -f .github/release-authorizations/v2.0.0-approved.txt ] && [ "$(cat .github/release-authorizations/v2.0.0-approved.txt)" = "PUBLISH-2.0.0" ]; then
+            echo "permitted=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "permitted=false" >> "$GITHUB_OUTPUT"
+            echo "No release authorization for this commit; publish skipped."
+          fi
   publish:
-    if: ${{ inputs.confirm == 'PUBLISH-2.0.0' }}
+    needs: release-authorization
+    if: ${{ needs.release-authorization.outputs.permitted == 'true' }}
     runs-on: ubuntu-latest
     environment: npm-publish
     steps:
