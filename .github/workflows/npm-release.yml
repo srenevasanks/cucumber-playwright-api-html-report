@@ -6,73 +6,78 @@ on:
     branches: [main]
   workflow_dispatch:
     inputs:
-      confirm:
-        description: "Type PUBLISH-2.0.0 to explicitly authorize public npm publication"
+      operation:
+        description: Validate only, or publish after explicit approval
         required: true
+        type: choice
+        default: validate
+        options: [validate, publish]
+      release_sha:
+        description: Full commit SHA being validated or explicitly approved
+        required: true
+        type: string
+      confirm:
+        description: Type PUBLISH-2.0.0 only when explicitly authorizing publication
+        required: false
         type: string
 permissions:
   contents: read
   actions: read
-  id-token: write
 concurrency:
   group: npm-release-v2.0.0
   cancel-in-progress: false
 jobs:
   release-authorization:
     if: >-
-      ${{ (github.event_name == 'workflow_dispatch' && inputs.confirm == 'PUBLISH-2.0.0') ||
+      ${{ github.event_name == 'workflow_dispatch' ||
       (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' &&
       github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.head_sha == github.sha) }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     outputs:
       permitted: ${{ steps.gate.outputs.permitted }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-      - name: Require explicit one-time release authorization
+        with:
+          persist-credentials: false
+      - name: Require fresh explicit authorization for this exact main commit
         id: gate
-        shell: bash
-        run: |
-          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
-            echo "permitted=true" >> "$GITHUB_OUTPUT"
-          elif [ -f .github/release-authorizations/v2.0.0-approved.txt ] && [ "$(cat .github/release-authorizations/v2.0.0-approved.txt)" = "PUBLISH-2.0.0" ]; then
-            echo "permitted=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "permitted=false" >> "$GITHUB_OUTPUT"
-            echo "No release authorization for this commit; publish skipped."
-          fi
-  publish:
-    needs: release-authorization
-    if: ${{ needs.release-authorization.outputs.permitted == 'true' }}
-    runs-on: ubuntu-latest
-    environment: npm-publish
-    steps:
-      - name: Require approved main branch and public repository
         env:
+          RELEASE_OPERATION: ${{ inputs.operation }}
+          RELEASE_SHA: ${{ inputs.release_sha }}
+          RELEASE_CONFIRM: ${{ inputs.confirm }}
           REPOSITORY_PRIVATE: ${{ github.event.repository.private }}
-          REF_NAME: ${{ github.ref_name }}
-          REF_TYPE: ${{ github.ref_type }}
-        run: |
-          test "$REPOSITORY_PRIVATE" = "false" || { echo "BLOCKED: make this GitHub repository public first"; exit 1; }
-          test "$REF_TYPE" = "branch" || { echo "Run only from main"; exit 1; }
-          test "$REF_NAME" = "main" || { echo "Run only from main"; exit 1; }
-      - name: Checkout source
+        run: node scripts/release-controls.cjs authorize
+  validate:
+    needs: release-authorization
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout exact release source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-      - name: Set up supported Node
+        with:
+          persist-credentials: false
+      - name: Set up supported Node without release caching or token configuration
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
           node-version: "24.11.1"
-          registry-url: https://registry.npmjs.org
-          cache: npm
-      - name: Check release metadata and install
+          package-manager-cache: false
+      - name: Install pinned Trusted Publishing compatible npm
         run: |
-          node -e 'const p=require("./package.json");if(p.name!=="cucumber-playwright-api-html-report"||p.version!=="2.0.0")process.exit(1)'
+          printf 'registry=https://registry.npmjs.org/\n' > "$RUNNER_TEMP/oidc.npmrc"
+          echo "NPM_CONFIG_USERCONFIG=$RUNNER_TEMP/oidc.npmrc" >> "$GITHUB_ENV"
+          npm install --global npm@11.15.0 --registry=https://registry.npmjs.org
+          node --version
+          npm --version
+      - name: Check release metadata, CLI support and unpublished version
+        env:
+          RELEASE_RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: |
+          node scripts/release-controls.cjs runtime
+          node scripts/release-controls.cjs unpublished
           npm ci
-          if npm view cucumber-playwright-api-html-report@2.0.0 version --registry=https://registry.npmjs.org --prefer-online >/dev/null 2>&1; then
-            echo "Version 2.0.0 already exists on npm and cannot be republished."
-            exit 1
-          fi
+          npm audit --audit-level=high
       - name: Install browser runtimes for regression examples
-        run: npm exec -- playwright install chromium chrome
+        run: npm exec -- playwright install --with-deps chromium chrome
       - name: Revalidate release
         run: |
           npm run build
@@ -81,38 +86,83 @@ jobs:
           npm run lint
           npm run format:check
           npm test
+          node tests/release-controls.cjs
           npm pack --dry-run
-      - name: Require npm publish credential
-        env:
-          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
-        run: |
-          test -n "$NPM_TOKEN" || { echo "BLOCKED: set NPM_TOKEN secret in npm-publish environment or configure trusted publishing"; exit 1; }
       - name: Require complete compatibility verification for this exact commit
         env:
           GH_TOKEN: ${{ github.token }}
-        shell: bash
+        run: node scripts/release-controls.cjs compatibility "$RUNNER_TEMP/compatibility.json"
+      - name: Verify unchanged GitHub README, exactly three screenshots and sample HTML
+        run: node scripts/verify-release-presentation.cjs preflight "$RUNNER_TEMP/presentation.json"
+      - name: Pack the validated release once and record its digest
         run: |
-          set -euo pipefail
-          run_id=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/universal-api-verification.yml/runs?head_sha=$GITHUB_SHA&status=completed&per_page=100" --jq '[.workflow_runs[] | select(.conclusion == "success")][0].id // empty')
-          test -n "$run_id" || { echo "BLOCKED: run the complete compatibility workflow successfully on this exact main commit first"; exit 1; }
-          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id/jobs?per_page=100" --jq '.jobs' > "$RUNNER_TEMP/release-checks.json"
-          node -e 'const jobs=require(process.argv[1]);if(jobs.length!==55||jobs.some(j=>j.conclusion!=="success"))process.exit(1)' "$RUNNER_TEMP/release-checks.json"
-      - name: Publish npm release with provenance
+          mkdir -p "$RUNNER_TEMP/release-package"
+          npm pack --json --pack-destination "$RUNNER_TEMP/release-package" > "$RUNNER_TEMP/pack.json"
+          node scripts/release-controls.cjs manifest "$RUNNER_TEMP/release-package" "$RUNNER_TEMP/compatibility.json"
+          cp "$RUNNER_TEMP/presentation.json" "$RUNNER_TEMP/release-package/"
+          cp "$RUNNER_TEMP/compatibility.json" "$RUNNER_TEMP/release-package/"
+      - name: Retain validated package and evidence without publishing
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: npm-release-candidate-${{ github.sha }}
+          path: ${{ runner.temp }}/release-package/
+          if-no-files-found: error
+          retention-days: 14
+  publish:
+    needs: [release-authorization, validate]
+    if: ${{ github.event_name == 'workflow_dispatch' && needs.release-authorization.outputs.permitted == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment: npm-publish
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+    steps:
+      - name: Checkout exact approved source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Set up supported Node without release caching or token configuration
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: "24.11.1"
+          package-manager-cache: false
+      - name: Install pinned Trusted Publishing compatible npm
         env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-        run: npm publish --access public --provenance
-      - name: Verify published version after registry propagation
-        shell: bash
+          RELEASE_RUNNER_ENVIRONMENT: ${{ runner.environment }}
         run: |
-          set -euo pipefail
-          confirmed=0
-          for attempt in $(seq 1 24); do
-            if npm view cucumber-playwright-api-html-report@2.0.0 version --registry=https://registry.npmjs.org --prefer-online 2>/dev/null | grep -qx '2.0.0'; then
-              confirmed=1
-              break
-            fi
-            echo "npm registry processing v2.0.0 ($attempt/24)"
-            sleep 10
-          done
-          test "$confirmed" -eq 1 || { echo "Published package has not propagated to registry"; exit 1; }
-          npm view cucumber-playwright-api-html-report@2.0.0 dist.tarball --registry=https://registry.npmjs.org --prefer-online
+          printf 'registry=https://registry.npmjs.org/\n' > "$RUNNER_TEMP/oidc.npmrc"
+          echo "NPM_CONFIG_USERCONFIG=$RUNNER_TEMP/oidc.npmrc" >> "$GITHUB_ENV"
+          npm install --global npm@11.15.0 --registry=https://registry.npmjs.org
+          node scripts/release-controls.cjs runtime
+      - name: Download only this run's validated release artifact
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: npm-release-candidate-${{ github.sha }}
+          path: ${{ runner.temp }}/release-package/
+      - name: Recheck authorization, current main, exact CI, artifact and duplicate guard
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_OPERATION: ${{ inputs.operation }}
+          RELEASE_SHA: ${{ inputs.release_sha }}
+          RELEASE_CONFIRM: ${{ inputs.confirm }}
+          REPOSITORY_PRIVATE: ${{ github.event.repository.private }}
+        run: |
+          node scripts/release-controls.cjs authorize
+          node scripts/release-controls.cjs current-main
+          node scripts/release-controls.cjs compatibility "$RUNNER_TEMP/publish-compatibility.json"
+          node scripts/release-controls.cjs artifact "$RUNNER_TEMP/release-package"
+          node scripts/release-controls.cjs unpublished
+      - name: Publish validated npm tarball through OIDC with provenance
+        run: npm publish "$RUNNER_TEMP/release-package/cucumber-playwright-api-html-report-2.0.0.tgz" --access public --provenance --registry=https://registry.npmjs.org
+      - name: Verify public version, clean installation, README parity and report links
+        run: node scripts/verify-release-presentation.cjs published "$RUNNER_TEMP/post-publication.json"
+      - name: Retain actual post-publication verification
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: npm-publication-verification-${{ github.sha }}
+          path: ${{ runner.temp }}/post-publication.json
+          if-no-files-found: warn
+          retention-days: 14
