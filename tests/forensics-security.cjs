@@ -89,6 +89,15 @@ const assert = require("node:assert/strict"),
   assert(diagnosticError.includes("http://127.0.0.1:3000/value"));
   assert(!diagnosticError.includes("Someone"));
   assert(!diagnosticError.includes("/home/runner"));
+  for (const local of [
+    "file:///C:/Users/Someone/private.js",
+    "file:///home/runner/private.js",
+    "file:///Users/Someone/private.js",
+  ])
+    assert.equal(
+      safeError("at " + local, { errorDetails: true }),
+      "at [LOCAL PATH]",
+    );
   assert(
     !safeError(new Error("C:\\Users\\Someone\\private " + secret), {
       errorDetails: true,

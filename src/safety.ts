@@ -650,7 +650,7 @@ export function safeError(
   const msg = cleanText(typeof raw === "string" ? raw : "", options);
   if (options.errorDetails)
     return msg.replace(
-      /(?<![\w:/])(?:[A-Za-z]:[\\/]|\/(?:Users|home|tmp|private|var|workspace)\/)[^\s)]+/g,
+      /(?:file:\/\/\/(?:[A-Za-z]:[\\/]|(?:Users|home|tmp|private|var|workspace)\/)|(?<!\w)[A-Za-z]:[\\/]|(?<![\w:/])\/(?:Users|home|tmp|private|var|workspace)\/)[^\s)]+/g,
       "[LOCAL PATH]",
     );
   const numeric = msg
